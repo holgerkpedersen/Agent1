@@ -903,14 +903,14 @@
     "locations": [
       "kanban:caf17c348b0c4d9dbdaf58989f6504cd"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "Make sure tags are not duplicated in Kanban Cards.\n\nLook at Kanban Card id 1f48f07131b74b9ba37124000033c1fc for the issue",
+    "evidence": "Make sure tags are not duplicated in Kanban Cards.\n\nLook at Kanban Card id 1f48f07131b74b9ba37124000033c1fc for the issue\n[note] Verified shipped: tag dedupe lives in kanban_sync._dedupe_tags plus routes_cards._dedupe_card_tags and runs on card create, card update and every sync write; regression tests in tests/test_tag_dedup.py name this card id (9 passed); scan of board-agent1.json shows 0 of 39 cards with duplicate tags.",
     "suggested_approach": "Make sure tags are not duplicated in Kanban Cards",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-18T19:31:50+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T19:08:25+00:00",
     "parent_card_id": "caf17c348b0c4d9dbdaf58989f6504cd"
   },
   {
