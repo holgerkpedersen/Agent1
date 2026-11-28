@@ -705,14 +705,14 @@
     "locations": [
       "kanban:77a8784945ca4e36872d567467af2ea9"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] store._detach_card reparents children of a deleted card (both delete_card and delete_frame now go through it); _repair_parent_ids repairs orphan/self/cyclic parents on load. Commit 24dd199 in C:/Dev/Kanban, tests/test_store_orphan_parents.py (10 tests, 9 red before fix). Card moved to Finished.",
     "suggested_approach": "Make sure that the Kanban Cards with Orphan Parent Ids arehandled in such a way that Orphan Parents cannot happen whne deleting a Kanban Card, redirecting the Parent Ids of the deleted cards' children to the deleted cards' parent, or ask the user if the children Kanban Cards should be deleted or moved to the parent card.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T18:14:39+00:00",
     "parent_card_id": "77a8784945ca4e36872d567467af2ea9"
   },
   {
