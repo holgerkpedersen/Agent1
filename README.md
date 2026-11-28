@@ -102,9 +102,12 @@ Type `quit` or `exit` to leave.
 | `kg add <fact\|file\|tag\|symbol> <key> [value...]` | Add a knowledge-graph entry (persisted) |
 | `kg show [section [key]]` | Print the knowledge graph, one section, or one key |
 | `kg remove <section> <key>` | Delete one knowledge-graph entry |
-| `workspace` | Show the root the agent works on |
+| `workspace` | Show the root the agent works on, plus its alias |
 | `workspace <path>` | Switch to another root for the rest of the session |
 | `workspace reset` | Return to the resolved default root |
+| `workspace alias` | List every `name -> root` alias, marking the current root |
+| `workspace alias <name> <path>` | Name a root, so a request saying that name resolves to it |
+| `workspace alias rm <name>` | Forget one alias |
 | `clear` | View and clear memory — includes a `Knowledge graph: N entries` line |
 
 Run `help` inside the REPL for the full list.
@@ -345,6 +348,37 @@ switches it (the system prompt is rebuilt, so the model is told immediately),
 and `workspace reset` goes back to the default. The model always receives the
 absolute root plus the rule that relative paths resolve against it, so it does
 not have to infer the checkout from tool output.
+
+### Named workspaces (aliases)
+
+A path alone does not tell the model *whose* checkout it is, and a sentence
+saying "the Kanban board" carries no directory at all — which is how edits
+meant for `C:\Dev\Kanban` end up in `C:\Dev\Agent1`. Aliases close that gap.
+
+```bash
+workspace alias                          # list every name -> root
+workspace alias kanban C:\Dev\Kanban     # teach a new name (saved for later runs)
+workspace alias rm kanban                # forget one
+```
+
+The alias registry is merged from three sources, later winning: built-in
+defaults (`agent1`/`agent`, `kanban`, `strata`), the `AGENT_WORKSPACE_ALIASES`
+environment variable (`name=path;name=path`), and the per-user file
+`~/.agent/workspaces.json` (override with `AGENT_WORKSPACE_ALIAS_FILE`), which
+is what the command above writes.
+
+Two things follow from the table:
+
+- The system prompt names the root by alias, so the model sees
+  `Workspace alias: kanban (C:\Dev\Kanban)` instead of a bare path.
+- When a request names a workspace other than the one in force, the prompt
+  says so and points at `workspace <path>`, so a mismatched request is a visible
+  warning instead of a silent edit in the wrong checkout.
+
+An alias never moves the working root — naming and switching stay separate
+commands. Aliases pointing at a directory this machine does not have are
+ignored, and a corrupt alias file is logged and treated as absent rather than
+breaking a chat turn.
 
 ---
 

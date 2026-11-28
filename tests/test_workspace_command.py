@@ -201,3 +201,107 @@ def test_implement_warns_when_workspace_forks_from_chat(tmp_path, capsys) -> Non
         pass
     out = capsys.readouterr().out
     assert "chat is working in" in out
+
+
+# ── ``workspace alias`` — the name half of "which workspace is this?" ───────
+#
+# The alias table is what turns a name in a prompt ("the Kanban board") into a
+# physical root, but it had no user-facing writer: it could only be edited by
+# hand in ``~/.agent/workspaces.json``.  These tests pin the subcommand that
+# makes it settable, listable and removable from the REPL.
+
+
+@pytest.fixture()
+def alias_file(tmp_path, monkeypatch):
+    """Point the alias registry at a throw-away file, never the real one."""
+    from agent_core.workspace_identity import ALIAS_FILE_ENV
+
+    target = tmp_path / "workspaces.json"
+    monkeypatch.setenv(ALIAS_FILE_ENV, str(target))
+    return target
+
+
+def test_alias_set_persists_and_resolves(alias_file, target, capsys) -> None:
+    from agent_core.workspace_identity import resolve_alias
+
+    assert _run(WorkspaceCommand(), ["alias", "shop", str(target)], None) is True
+    assert "shop ->" in capsys.readouterr().out
+    assert alias_file.is_file()
+    assert os.path.normcase(resolve_alias("shop")) == _norm(target)
+
+
+def test_alias_set_rebuilds_the_prompt(agent, alias_file, target) -> None:
+    """The model must see the new alias on the next turn, not the old table."""
+    _run(WorkspaceCommand(), ["alias", "shop", str(target)], agent)
+    assert "shop" in str(agent._chat_history[0]["content"])
+
+
+def test_alias_list_marks_the_current_root(agent, alias_file, capsys) -> None:
+    _run(WorkspaceCommand(), ["alias", "here", _effective(agent)], agent)
+    capsys.readouterr()
+    _run(WorkspaceCommand(), ["alias"], agent)
+    out = capsys.readouterr().out
+    assert "Aliases" in out
+    assert "here ->" in out and "<< current" in out
+
+
+def test_alias_list_accepts_show_and_list(agent, alias_file, capsys) -> None:
+    for word in ("show", "list"):
+        assert _run(WorkspaceCommand(), ["alias", word], agent) is True
+        assert "Aliases" in capsys.readouterr().out
+
+
+def test_alias_set_rejects_a_missing_directory(alias_file, tmp_path, capsys) -> None:
+    from agent_core.workspace_identity import resolve_alias
+
+    ghost = tmp_path / "ghost"
+    assert _run(WorkspaceCommand(), ["alias", "ghostset", str(ghost)], None) is False
+    assert "Not a directory" in capsys.readouterr().out
+    assert resolve_alias("ghostset") == ""
+
+
+def test_alias_set_requires_a_path(alias_file, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["alias", "lonely"], None) is True
+    assert "usage:" in capsys.readouterr().out
+
+
+def test_alias_rm_forgets_the_name_but_not_its_neighbours(
+    alias_file, target, tmp_path
+) -> None:
+    from agent_core.workspace_identity import resolve_alias
+
+    other = tmp_path / "other"
+    other.mkdir()
+    _run(WorkspaceCommand(), ["alias", "shopa", str(target)], None)
+    _run(WorkspaceCommand(), ["alias", "shopb", str(other)], None)
+    assert _run(WorkspaceCommand(), ["alias", "rm", "shopa"], None) is True
+    assert resolve_alias("shopa") == ""
+    assert os.path.normcase(resolve_alias("shopb")) == _norm(other)
+
+
+def test_alias_rm_unknown_name_reports_it(alias_file, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["alias", "rm", "nope"], None) is True
+    assert "no alias nope" in capsys.readouterr().out
+
+
+def test_alias_rm_requires_a_name(alias_file, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["alias", "rm"], None) is True
+    assert "usage:" in capsys.readouterr().out
+
+
+def test_alias_does_not_move_the_working_root(agent, alias_file, target) -> None:
+    """Naming a root must not switch to it — set and switch stay separate."""
+    before = _effective(agent)
+    _run(WorkspaceCommand(), ["alias", "shop", str(target)], agent)
+    assert _effective(agent) == before
+
+
+def test_switching_to_an_aliased_root_labels_it(
+    agent, alias_file, target, capsys
+) -> None:
+    _run(WorkspaceCommand(), ["alias", "shop", str(target)], agent)
+    capsys.readouterr()
+    _run(WorkspaceCommand(), [str(target)], agent)
+    out = capsys.readouterr().out
+    assert "alias: shop" in out
+

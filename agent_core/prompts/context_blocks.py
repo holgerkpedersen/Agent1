@@ -40,6 +40,7 @@ from agent_core.run_utils import (
     MAX_KG_BLOCK_LINES,
     MAX_KG_ENTRY_CHARS,
     MAX_WORKSPACE_BLOCK_CHARS,
+    WORKSPACE_IDENTITY_MARKER,
     WORKSPACE_MARKER,
 )
 from agent_core.skills import (
@@ -50,6 +51,12 @@ from agent_core.skills import (
 )
 from agent_core.session.context import current_paths
 from agent_core.types import _GOAL_RELATED_THRESHOLD
+from agent_core.workspace_identity import (
+    alias_table,
+    mention_advice,
+    load_user_aliases,
+    workspace_name,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from agent import Agent
@@ -367,6 +374,72 @@ def _git_branch_label(root: str) -> str:
     if ref.startswith("ref:"):
         return ref.split("/", 2)[-1].strip() or "detached"
     return "detached"
+
+
+def _workspace_identity_block(agent: "Agent", query: str | None = None) -> str:
+    """Name the workspace in force and flag a request that names another one.
+
+    ``_workspace_block`` below tells the model the root as a *path*, and says
+    nothing at all when the root is Agent1's own checkout.  Neither the human
+    nor the model can then connect an *alias* ("the Kanban board") to a
+    directory, which is how a request about one repository gets executed in
+    another one.
+
+    This block closes that gap with at most three lines:
+
+    * the alias naming the current root (``kanban (C:\\Dev\\Kanban)``),
+    * the aliases that exist on this machine, so a name can be resolved,
+    * a warning when *query* names a workspace other than the current root,
+      including the ``workspace <path>`` escape hatch.
+
+    Emitted ONLY when the root has an alias, the request names a different
+    workspace, or the user has registered aliases of their own, so a plain
+    single-repo turn keeps a byte-identical prompt.  The user-file case matters:
+    an agent checkout such as ``C:\\Dev\\Agent1x`` is *not* named by a built-in
+    alias, so without it ``workspace alias`` would save a name the model never
+    sees.  Cut at :data:`agent_core.run_utils.WORKSPACE_IDENTITY_MARKER` by the
+    dynamic block stripper, so a rebuild replaces the block.  Never raises:
+    identity is a hint, and a broken alias file must not cost the user a turn.
+    """
+    try:
+        ws = str(getattr(agent, "_effective_ws_dir")()).strip()
+        if not ws:
+            return ""
+        text = query or str(getattr(agent, "_last_user_input", "") or "")
+
+        name = workspace_name(ws)
+        advice = mention_advice(text, ws) if text else ""
+
+        others = []
+        try:
+            for alias, path in sorted(alias_table().items()):
+                if os.path.isdir(path):
+                    others.append(f"{alias}={path}")
+        except Exception:
+            logger.debug("Alias listing unavailable", exc_info=True)
+
+        # A name the user registered must be announced even when the root in
+        # force has no alias; otherwise a saved alias is invisible to the model.
+        try:
+            user_aliases = load_user_aliases()
+        except Exception:
+            logger.debug("User alias file unavailable", exc_info=True)
+            user_aliases = {}
+
+        if not name and not advice and not user_aliases:
+            return ""
+
+        lines = [WORKSPACE_IDENTITY_MARKER]
+        if name:
+            lines.append(f"Workspace alias: {name} ({os.path.abspath(ws)})")
+        if others:
+            lines.append("Known workspaces: " + ", ".join(others))
+        if advice:
+            lines.append(advice)
+        return ("\n".join(lines) + "\n")[:MAX_WORKSPACE_BLOCK_CHARS]
+    except Exception:
+        logger.exception("Workspace identity block unavailable:\n")
+        return ""
 
 
 def _workspace_block(agent: "Agent") -> str:

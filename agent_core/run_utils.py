@@ -418,6 +418,13 @@ KNOWLEDGE_GRAPH_MARKER = "\n\nKNOWLEDGE GRAPH"
 #: ``KNOWLEDGE_GRAPH_MARKER``).
 WORKSPACE_MARKER = "\n\nWORKSPACE"
 
+#: Marker for the workspace-identity block (alias of the root in force plus a
+#: warning when the request names a *different* checkout).  Kept as its own
+#: marker, placed BEFORE :data:`WORKSPACE_MARKER`, so the identity lines still
+#: reach the model for the default workspace — where the workspace block is
+#: deliberately empty.
+WORKSPACE_IDENTITY_MARKER = "\n\nWORKSPACE IDENTITY"
+
 #: Hard cap on the rendered workspace block (system-prompt budget).  The block
 #: is a few fixed lines; the cap only guards a pathological path length.
 MAX_WORKSPACE_BLOCK_CHARS = 900
@@ -458,6 +465,9 @@ def strip_dynamic_system_blocks(text: str) -> str:
         "\n\n[semantic memory]",
         # Knowledge-graph content + `kg add` steering (single source: here).
         KNOWLEDGE_GRAPH_MARKER,
+        # Alias of the root in force + foreign-workspace warning.  Must be cut
+        # BEFORE WORKSPACE_MARKER, which it precedes in the prompt.
+        WORKSPACE_IDENTITY_MARKER,
         # Absolute working root told to the model (single source: here).
         WORKSPACE_MARKER,
         # Per-turn language reminder (single source: agent_core.language).

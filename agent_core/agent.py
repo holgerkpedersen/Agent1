@@ -305,6 +305,7 @@ from agent_core.prompts.context_blocks import (
     _skill_hint_block,
     _habits_block,
     _knowledge_graph_block,
+    _workspace_identity_block,
     _workspace_block,
     _file_history_block,
     _semantic_memory_block,
@@ -1246,6 +1247,7 @@ class AgentCore:
             + self._skill_index_block()
             + self._habits_block()
             + self._knowledge_graph_block()
+            + self._workspace_identity_block(query)
             + self._workspace_block()
             + self._semantic_memory_block(query)
             + self._file_history_block(query)
@@ -1728,6 +1730,10 @@ class AgentCore:
     def _workspace_block(self) -> str:
         """The working root told to the model (empty for the default root)."""
         return _workspace_block(self)
+
+    def _workspace_identity_block(self, query: str | None = None) -> str:
+        """Alias of the root in force + a foreign-workspace warning."""
+        return _workspace_identity_block(self, query)
 
     def _file_history_block(self, query: str | None = None) -> str:
         return _file_history_block(self, query)

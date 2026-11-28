@@ -3,6 +3,14 @@
 ``workspace`` shows the root in force, ``workspace <path>`` switches it and
 ``workspace reset`` returns to the resolved default.
 
+``workspace alias`` is the *name* half of the same question: it shows, sets and
+removes the ``name -> root`` entries from
+:mod:`agent_core.workspace_identity`.  Without it the alias table is read-only
+for the user (it could only be edited by hand-editing
+``~/.agent/workspaces.json`` or setting ``AGENT_WORKSPACE_ALIASES``), so the
+prompt block that ties "the Kanban board" to ``C:\\Dev\\Kanban`` had no way to
+be taught a new name.
+
 The switch only sets ``agent._nlp_workspace``: every NLP tool already resolves
 its working directory through :func:`agent_core.handlers.nlp_tools.
 _effective_ws_dir`, which prefers that override, so no tool needs to know this
@@ -14,6 +22,7 @@ wrong repository.
 
 from __future__ import annotations
 
+import logging
 import os
 
 from .base import Command
@@ -22,6 +31,41 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from agent import Agent
+
+logger = logging.getLogger(__name__)
+
+
+def _current_root(agent: "Agent") -> str:
+    """The root in force, or ``""`` when there is no agent to ask.
+
+    A command always arrives with an agent from the REPL, but the alias branch
+    only needs the root for its display, so an absent agent must degrade to an
+    unmarked listing instead of raising.
+    """
+    if agent is None:
+        return ""
+    try:
+        from agent_core.handlers.nlp_tools import _effective_ws_dir
+
+        return _effective_ws_dir(agent)
+    except Exception:
+        logger.debug("Effective workspace unavailable", exc_info=True)
+        return ""
+
+
+def _rebuild_prompt(agent: "Agent") -> None:
+    """Re-render the system prompt after an alias change (never raises).
+
+    The identity block is rendered from the alias table, so a save without a
+    rebuild would keep advertising the previous table for the whole session.
+    """
+    refresh = getattr(agent, "_refresh_system_message", None)
+    if not callable(refresh):
+        return
+    try:
+        refresh()
+    except Exception:
+        logger.debug("System prompt rebuild skipped", exc_info=True)
 
 
 class WorkspaceCommand(Command):
@@ -34,20 +78,28 @@ class WorkspaceCommand(Command):
     @property
     def help_text(self) -> str:
         return (
-            "workspace [path|reset] - Show or switch the working root\n"
+            "workspace [path|reset|alias] - Show or switch the working root\n"
             "  workspace        show the effective root and its git branch\n"
             "  workspace <path> work in <path> from the next tool call on\n"
             "  workspace reset  return to the default root\n"
-            "  The model is told the root in its system prompt."
+            "  workspace alias                list name -> root aliases\n"
+            "  workspace alias <name> <path>  name a root (saved for later runs)\n"
+            "  workspace alias rm <name>      forget one alias\n"
+            "  An alias turns a name in a request into a real directory.\n"
+            "  The model is told the root and its alias in its system prompt."
         )
 
     def _report(self, agent: "Agent", note: str = "") -> None:
         """Print the root now in force (plus *note* when given)."""
         from agent_core.handlers.nlp_tools import _effective_ws_dir
         from agent_core.prompts.context_blocks import _git_branch_label
+        from agent_core.workspace_identity import workspace_name
 
         effective = _effective_ws_dir(agent)
         print(f"Workspace: {effective}")
+        name = workspace_name(effective)
+        if name:
+            print(f"  alias: {name}")
         branch = _git_branch_label(effective)
         if branch:
             print(f"  git branch: {branch}")
@@ -58,6 +110,9 @@ class WorkspaceCommand(Command):
 
     async def execute(self, args: list[str], agent: "Agent") -> bool:
         requested = " ".join(args).strip().strip('"').strip("'")
+        if requested.lower().split(" ", 1)[0] == "alias":
+            rest = requested.split()[1:]
+            return self._alias(agent, rest)
         if not requested or requested.lower() in ("show", "status"):
             self._report(agent, f"started from {os.getcwd()}")
             return True
@@ -81,3 +136,78 @@ class WorkspaceCommand(Command):
         getattr(agent, "_snapshot_session_meta", lambda: None)()
         self._report(agent, "switched.")
         return True
+
+    # ── alias subcommand ───────────────────────────────────────────────
+
+    def _alias(self, agent: "Agent", rest: list[str]) -> bool:
+        """List, set or remove a ``name -> root`` alias.
+
+        The alias table is what turns a name in a request into a directory, so
+        this is the one place the user can teach the agent a new one.  Writes
+        go through :func:`agent_core.workspace_identity.register_alias`, which
+        validates the directory before saving, so a typo cannot be stored.
+        """
+        from agent_core import workspace_identity as wi
+
+        if not rest or rest[0].lower() in ("show", "list"):
+            self._list_aliases(agent)
+            return True
+
+        if rest[0].lower() in ("rm", "remove", "delete"):
+            if len(rest) < 2:
+                self.error("usage: workspace alias rm <name>")
+                return True
+            name = rest[1]
+            try:
+                removed = wi.unregister_alias(name)
+            except wi.WorkspaceIdentityError as exc:
+                self.error(str(exc))
+                return False
+            if removed:
+                self.success(f"  forgot alias {wi.normalize_alias(name)}")
+            else:
+                self.error(
+                    f"no alias {wi.normalize_alias(name)} in {wi.alias_file_path()}"
+                )
+            _rebuild_prompt(agent)
+            return True
+
+        if len(rest) < 2:
+            self.error("usage: workspace alias <name> <path>")
+            return True
+
+        name = rest[0]
+        # A quoted path with spaces comes through as several args, so the rest
+        # of the line is the path — the same rule the switch branch follows.
+        target = " ".join(rest[1:]).strip().strip('"').strip("'")
+        try:
+            stored = wi.register_alias(name, os.path.expanduser(target))
+        except wi.WorkspaceIdentityError as exc:
+            self.error(str(exc))
+            return False
+        self.success(f"  {wi.normalize_alias(name)} -> {stored}")
+        # The identity block is rendered from the table, so rebuild the prompt
+        # or the model keeps the old alias list for the rest of the session.
+        _rebuild_prompt(agent)
+        return True
+
+    def _list_aliases(self, agent: "Agent") -> None:
+        """Print the merged alias table, marking the root in force."""
+        from agent_core.workspace_identity import (
+            alias_file_path,
+            alias_table,
+            canonical,
+            workspace_name,
+        )
+
+        root = _current_root(agent)
+        current = canonical(root)
+        print(f"Aliases (built-in < env < {alias_file_path()}):")
+        for name, path in sorted(alias_table().items()):
+            marker = " << current" if canonical(path) == current else ""
+            state = "" if os.path.isdir(path) else "  [missing]"
+            print(f"  {name} -> {path}{state}{marker}")
+        if root and not workspace_name(root):
+            print("  (the current root has no alias; add one with:")
+            print(f'   workspace alias <name> "{root}")')
+
