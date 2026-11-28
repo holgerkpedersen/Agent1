@@ -400,14 +400,14 @@
     "locations": [
       "kanban:56eb9c524e7046999c563f5acf8564c8"
     ],
-    "status": "planned",
+    "status": "resolved",
     "autonomy_level": 1,
     "evidence": "When showing a result in the chat REPL, the error guard is letting non-errors display as red. The coloring is based on patterns instead of the issue. If a string in source code states Error, this is not an error to flag with red text-color.\n[note] Fixed REPL result coloring: red only for explicit tool-result error prefixes, not arbitrary lines containing error. Added regression tests in tests/test_colors_result.py.",
     "suggested_approach": "When showing a result, the error guard is letting \"non-errors\" display as red",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-13T15:16:39+00:00",
-    "resolved_at": "2026-11-13T16:18:34+00:00"
+    "resolved_at": "2026-11-28T10:34:15+00:00"
   },
   {
     "id": "iss-general-kanban_849cb1fe261d46bcb9f9e15e850418da",
@@ -669,14 +669,14 @@
     "locations": [
       "kanban:e8bdd37aa911459088778e2c0a5ac957"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Root cause: static/treeview.js is ES5-only because the webview runs in IE mode, which has no NodeList.prototype.forEach. expandAll/collapseAll and the initial expand called document.querySelectorAll(sel).forEach(...), which threw before touching the DOM, so both buttons were dead. Fix: added eachNode() index-loop helper; toggleChildren null-checks the icon. Also replaced classList.toggle(name, force) (IE mode ignores the force arg and flips instead) with a setClass() helper for #filter-integrated and #show-descriptions. Regression test tests/test_tree_view_ie_mode.py drives the real page in Chromium with NodeList.prototype.forEach deleted and asserts both buttons change the DOM; confirmed failing on the old code and passing on the fix. Full Kanban suite: 307 passed.",
     "suggested_approach": "Tree View \"Collapse All\" and \"Expand All\" doesn't do anything.\n\nFix it!",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T10:59:31+00:00",
     "parent_card_id": "e8bdd37aa911459088778e2c0a5ac957"
   },
   {
@@ -831,14 +831,14 @@
     "locations": [
       "kanban:670dfe8d8d1a40b988e60bf5c3e548f8"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Decision recorded in SYSTEM_PROMPT (agent_core/shell_utils.py): never start a process that outlives the turn (start /b, trailing &, nohup, Start-Process without -Wait); launch bounded (foreground + timeout, start /wait, -Wait) and escalate to the user for a real daemon. Enforced at run time by agent_core/run_background_guard.py, called from _nlp_run before any process starts, so the exact card command is now refused with the bounded replacement named. Regression: tests/test_run_background_guard.py (42 tests).",
     "suggested_approach": "[intent 35]\n    proof: started: 2026-11-13 00:52:04.796808\n    intent: to execute/verify timeout=15\n      why: to execute/verify timeout=15 — because the last step showed: started: 2026-11-13 00:52:04.796808\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd C:\\Dev\\Kanban && start /b python -m src.agent1.app > data\\agent1-app.log 2>&1 & echo started\n\n\nWhen I came back to the computer, the computer stood still for 8 hours, because the Agent1 LLM decided to start a listener WITHOUT a timeout for the Kanban app. \n\nWe need this decision in the system prompt.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T16:08:44+00:00",
     "parent_card_id": "670dfe8d8d1a40b988e60bf5c3e548f8"
   },
   {
