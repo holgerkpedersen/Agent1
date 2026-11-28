@@ -741,14 +741,14 @@
     "locations": [
       "kanban:c70a5f488f364ed5ba8c722f0f113844"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Fixed in Kanban commit 4d8c0fc: the board keeps one default (reserved) frame, the first frame created, which cannot be deleted; deleting any other frame re-homes its cards into it. DELETE /api/frames/<id>?move_to=<id> overrides the destination. A legacy board with no default frame promotes its first remaining frame at delete time, so loading a board never rewrites the file. The reserved frame stays renamable. Tests: test_reserved_frame.py, test_store_orphan_parents.py, test_api.py, test_persistence.py; README updated.",
     "suggested_approach": "If the user deletes a frame. We need a way to make sure the cards on the frame are moved to a default frame, and the default frame is not allowed to be deleted, becaute the cards should be accessible from a Frame.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T18:28:51+00:00",
     "parent_card_id": "c70a5f488f364ed5ba8c722f0f113844"
   },
   {
