@@ -795,14 +795,14 @@
     "locations": [
       "kanban:74c4a7208d6b4b4cba6bb7d489812c59"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Verified shipped in Kanban commit dfa8da4: treeview.js now uses a bounded PREVIEW_MAX_CHARS=2000 preview with click-to-expand, replacing the 120-char cut. Guards green: tests/test_tree_view_depth.py + tests/test_card_text_limit.py (33 passed).",
     "suggested_approach": "Remove the cut-off when showing the descriptions in the Cards in Tree View.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T17:43:52+00:00",
     "parent_card_id": "74c4a7208d6b4b4cba6bb7d489812c59"
   },
   {
