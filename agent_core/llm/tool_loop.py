@@ -947,6 +947,15 @@ class ToolLoopRunner:
         #: Cache one summary per reasoning text so retries/repeats do not pay
         #: the extra LLM call again.
         self._reasoning_summaries: dict[str, str] = {}
+        #: Set by :meth:`run`; optional ``command -> intent sentence`` callback
+        #: backed by the dedicated small model (see
+        #: :mod:`agent_core.llm.intent_summary`).  The heuristic renderer can
+        #: only name a few command families and otherwise prints the generic
+        #: ``to execute (command)``; this supplies the real intent.  Fail-open:
+        #: no callback or an empty answer keeps the heuristic phrase.
+        self._command_summary_fn: (
+            Callable[[str], Awaitable[str]] | None
+        ) = None
 
     async def run(
         self,
@@ -963,6 +972,9 @@ class ToolLoopRunner:
         stream_fn: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None,
         reasoning_summary_fn: (
             Callable[[str, str], Awaitable[str]] | None
+        ) = None,
+        command_summary_fn: (
+            Callable[[str], Awaitable[str]] | None
         ) = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         """Run conversation with automatic tool calling loop.
@@ -997,6 +1009,13 @@ class ToolLoopRunner:
                         replace a leaked ``<think>`` block on screen.  Without
                         it the reasoning is dropped and only visible narration
                         is shown; a failed/empty summary falls back the same way.
+            command_summary_fn: Optional async ``(command) -> intent
+                        sentence`` used by INTENT/QUIET/NORMAL display to state
+                        the INTENT of a shell command in plain language, because
+                        the heuristic renderer can only name a few command
+                        families and otherwise prints the generic ``to execute
+                        (command)``.  Fail-open: an absent callback, a timeout or
+                        an empty answer keeps the heuristic phrase.
 
         Returns:
             Tuple of (final_text, updated_messages)
@@ -1010,6 +1029,7 @@ class ToolLoopRunner:
         self._effects_fn = self._effects_fn if effects_fn is None else effects_fn
         self._stream_fn = stream_fn
         self._reasoning_summary_fn = reasoning_summary_fn
+        self._command_summary_fn = command_summary_fn
         #: Per-run token totals from provider facts (plan item 14); emitted as
         #: one token_usage event by _emit_loop_end when non-zero.
         self._run_prompt_tokens = 0
@@ -1060,6 +1080,49 @@ class ToolLoopRunner:
             if summary:
                 return summary
         return visible
+
+    async def _command_intents(self, tool_calls: list[Any]) -> dict[str, str]:
+        """Map each planned shell command to a small-model intent sentence.
+
+        Returns ``{}`` when no ``command_summary_fn`` is wired, when the round
+        plans no ``run`` call, or when the model answers nothing.  Every
+        failure is an empty answer (fail-open), so the caller keeps its
+        heuristic phrase and the display never stalls or breaks.
+
+        Duplicate commands in one round are asked once: the summariser caches
+        per command, and a set here avoids re-entering the async call.
+        """
+        summarise = self._command_summary_fn
+        if summarise is None:
+            return {}
+        commands: list[str] = []
+        for tc in tool_calls:
+            if not isinstance(tc, dict):
+                continue
+            func = tc.get("function", {}) or {}
+            if str(func.get("name", "") or "") != "run":
+                continue
+            try:
+                args = json.loads(func.get("arguments", "{}") or "{}")
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(args, dict):
+                continue
+            command = str(args.get("command") or args.get("cmd") or "").strip()
+            if command and command not in commands:
+                commands.append(command)
+        if not commands:
+            return {}
+
+        async def _one(command: str) -> tuple[str, str]:
+            try:
+                sentence = await summarise(command)
+            except Exception:  # noqa: BLE001 - display must never break a turn
+                return command, ""
+            return command, str(sentence or "")
+
+        results = await asyncio.gather(*[_one(c) for c in commands])
+        return {command: sentence for command, sentence in results if sentence}
 
     def _collect_effects(self, tool_name: str, args: dict[str, Any]) -> list[str]:
         """Ask the caller which files this tool call affected.
@@ -1371,14 +1434,27 @@ class ToolLoopRunner:
                 DisplayMode.NORMAL,
             ):
                 display_text = await self._display_narration(prev_text)
+                #: Plain-language INTENT of each planned shell command, from the
+                #: dedicated small model.  Without it the renderers can only say
+                #: "to execute (command)" for anything outside the few families
+                #: ``_run_purpose`` recognizes.  Empty dict = keep heuristics.
+                command_intents = await self._command_intents(tool_calls)
                 if self.display_mode == DisplayMode.INTENT:
-                    _print_intent(iteration, display_text, tool_calls, prev_result)
+                    _print_intent(
+                        iteration,
+                        display_text,
+                        tool_calls,
+                        prev_result,
+                        command_intents,
+                    )
                 elif self.display_mode == DisplayMode.QUIET:
                     # QUIET shows the OVERALL intent of the round - a single
                     # compact line per planned call (narration + tool names).
                     # No arguments, no [tool]/[result] echoes: the calls and
                     # their results stay invisible.
-                    _print_intent_quiet(iteration, display_text, tool_calls)
+                    _print_intent_quiet(
+                        iteration, display_text, tool_calls, command_intents
+                    )
                     try:
                         _emit = getattr(self, "_emit_thinking", None)
                         if callable(_emit):
@@ -1387,7 +1463,9 @@ class ToolLoopRunner:
                         pass
                 else:
                     # NORMAL: thinking note + human action rows, no tool names.
-                    _print_normal_round(display_text, tool_calls)
+                    _print_normal_round(
+                        display_text, tool_calls, command_intents
+                    )
                     # Stream the condensed thinking note to any live consumer
                     # (e.g. the dashboard chat) so the buildup is visible.
                     try:
@@ -2511,12 +2589,20 @@ def _normal_evidence(
     return True, _normal_first_line(text)
 
 
-def _print_normal_round(thought: Any, tool_calls: list[Any]) -> None:
+def _print_normal_round(
+    thought: Any,
+    tool_calls: list[Any],
+    command_intents: dict[str, str] | None = None,
+) -> None:
     """Print one round's thinking note and plain-language action rows.
 
     Called BEFORE the tools run, so the user sees what the agent is about to
     check while it is checking it — the opencode-style "thinking, then doing"
     rhythm.  The evidence rows follow from :func:`_print_normal_evidence`.
+
+    A summarized shell-command intent (``command_intents``) replaces the raw
+    command text on the action row: the user reads what the command is for,
+    not a shell one-liner.
     """
     printed = False
     text = _condense_thought(thought)
@@ -2537,6 +2623,7 @@ def _print_normal_round(thought: Any, tool_calls: list[Any]) -> None:
             print(gray("  ..."))
         printed = True
 
+    intents = command_intents or {}
     actions: list[str] = []
     for tc in tool_calls:
         if not isinstance(tc, dict):
@@ -2549,7 +2636,10 @@ def _print_normal_round(thought: Any, tool_calls: list[Any]) -> None:
                 args = {}
         except (json.JSONDecodeError, TypeError):
             args = {}
-        actions.append(_normal_action_phrase(name, args))
+        sentence = intents.get(_planned_command(args)) if name == "run" else ""
+        actions.append(
+            f"to {sentence}" if sentence else _normal_action_phrase(name, args)
+        )
     if actions:
         if not printed:
             print()
@@ -2575,8 +2665,17 @@ def _print_normal_evidence(evidence: list[tuple[bool, str]]) -> None:
         print(gray(f"    +{len(evidence) - _NORMAL_MAX_EVIDENCE} more result(s)"))
 
 
+def _planned_command(args: dict[str, Any]) -> str:
+    """The shell command of a ``run`` call, whitespace-normalized (or "")."""
+    return " ".join(str(args.get("command") or args.get("cmd") or "").split())
+
+
 def _print_intent(
-    iteration: int, narration: str, tool_calls: list[Any], prev_result: str = ""
+    iteration: int,
+    narration: str,
+    tool_calls: list[Any],
+    prev_result: str = "",
+    command_intents: dict[str, str] | None = None,
 ) -> None:
     """INTENT display: print one block per LLM round before its tool calls run.
 
@@ -2584,11 +2683,17 @@ def _print_intent(
     FULL — never truncated, unless a ``<think>`` reasoning block was leaked;
     that is summarized before this function sees the text), a one-line
     ``proof:`` of what the previous result verified, and one plain-language
-    ``why:`` sentence per planned action.  Tool names, argument payloads and
-    raw commands never reach the screen — the end user sees WHAT the agent
+    ``intent:`` sentence per planned action.  Tool names, argument payloads
+    and raw commands never reach the screen — the end user sees WHAT the agent
     intends to do and WHY, never which tool implements it.  Results are
     summarized (not dumped) so intent
     stays more visible than output.
+
+    ``command_intents`` maps a planned command to a small-model intent
+    sentence.  When it has an entry, that sentence IS the intent line: it says
+    what the command is trying to achieve, which the heuristic renderer cannot
+    do for anything outside the few families ``_run_purpose`` recognizes
+    (those would otherwise print the generic ``to execute (command)``).
     """
     print(f"  {magenta(f'[intent {iteration + 1}]')}")
     text = " ".join(_narration_text(narration).split())
@@ -2599,6 +2704,7 @@ def _print_intent(
     proof = _summarize_proof(prev_result) if prev_result else ""
     if proof:
         print(f"    {gray('proof: ' + proof)}")
+    intents = command_intents or {}
     for tc in tool_calls:
         if not isinstance(tc, dict):
             continue
@@ -2610,17 +2716,28 @@ def _print_intent(
                 args = {}
         except (json.JSONDecodeError, TypeError):
             args = {}
-        # The same privacy rule as QUIET: command payloads are the tool call
-        # itself and must stay invisible; paths/queries are short descriptors.
-        phrase = _why_base(name, _quiet_safe_args(name, args))
-        if phrase and phrase != "model action":
-            print(f"    {gray('intent: ' + phrase)}")
+        # A summarized intent replaces the heuristic phrase for this call: the
+        # sentence is derived human language, so the command itself stays
+        # invisible while the intent is finally stated in words.
+        sentence = intents.get(_planned_command(args)) if name == "run" else ""
+        if sentence:
+            print(f"    {gray('intent: to ' + sentence)}")
+        else:
+            # The same privacy rule as QUIET: command payloads are the tool
+            # call itself and must stay invisible; paths/queries are short
+            # descriptors.
+            phrase = _why_base(name, _quiet_safe_args(name, args))
+            if phrase and phrase != "model action":
+                print(f"    {gray('intent: ' + phrase)}")
         why = _short_intent_why(name, _quiet_safe_args(name, args), prev_result)
         print(f"      {gray('why: ' + why)}")
 
 
 def _print_intent_quiet(
-    iteration: int, narration: Any, tool_calls: list[Any], prev_result: str = ""
+    iteration: int,
+    narration: Any,
+    tool_calls: list[Any],
+    command_intents: dict[str, str] | None = None,
 ) -> None:
     """QUIET display: one plain-language intent line per LLM round, nothing else.
 
@@ -2631,6 +2748,10 @@ def _print_intent_quiet(
     and argument payloads stay invisible; even the previous-result proof is
     phrased as evidence in words, never as a tool dump.  A round with
     neither narration nor calls (the final answer round) prints nothing.
+
+    A summarized shell-command intent (``command_intents``) is preferred over
+    the heuristic phrase, because it states what the command tries to achieve
+    instead of the generic "to execute (command)".
     """
     text = " ".join(_narration_text(narration).split())
     if not text:
@@ -2640,6 +2761,7 @@ def _print_intent_quiet(
         # text), never whole payloads: `_why_base` renders command-valued
         # keys in full, which would put the tool call itself on screen and
         # break QUIET's promise that calls stay invisible.
+        intents = command_intents or {}
         phrases: list[str] = []
         for tc in tool_calls:
             if not isinstance(tc, dict):
@@ -2652,6 +2774,10 @@ def _print_intent_quiet(
                     args = {}
             except (json.JSONDecodeError, TypeError):
                 args = {}
+            sentence = intents.get(_planned_command(args)) if name == "run" else ""
+            if sentence:
+                phrases.append(f"to {sentence}")
+                continue
             phrase = _why_base(name, _quiet_safe_args(name, args))
             if phrase and phrase != "model action":
                 phrases.append(phrase)

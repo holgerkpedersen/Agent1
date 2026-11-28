@@ -15,7 +15,7 @@ import logging
 import os
 import re
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from agent_core.bootstrap import (
     CORRELATION_ID_CTX,
@@ -235,6 +235,28 @@ def _agent_mod() -> Any:
     return _agent_mod
 
 
+def _intent_summary_fn(agent: "Agent") -> Callable[[str], Awaitable[str]] | None:
+    """The cached ``command -> intent sentence`` callback for *agent*, or ``None``.
+
+    The summariser is built ONCE per agent and reused for every turn: it holds
+    the small-model provider and a per-command cache, and rebuilding either per
+    round would cost a provider construction each time.  ``None`` means "no
+    summariser" (no Jev model configured, provider unbuildable) — the display
+    then keeps its heuristic phrase.
+    """
+    cached = getattr(agent, "_intent_summary_fn_cache", None)
+    if cached is not None:
+        return cached
+    try:
+        from agent_core.llm.intent_summary import build_intent_summary_fn
+
+        fn = build_intent_summary_fn()
+    except Exception:  # noqa: BLE001 - display helper, never fatal
+        fn = None
+    setattr(agent, "_intent_summary_fn_cache", fn)
+    return fn
+
+
 async def _run_chained_tool_loop(
     agent: "Agent",
     user_input: str,
@@ -344,6 +366,7 @@ async def _run_chained_tool_loop(
                 effects_fn=getattr(agent, "_take_trace_effects"),
                 stream_fn=_resolve_stream_fn(agent.llm),
                 reasoning_summary_fn=summarize_reasoning,
+                command_summary_fn=_intent_summary_fn(agent),
             )
             agent._pending_effects = None
             agent._active_trace_writer = None

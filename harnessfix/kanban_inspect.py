@@ -929,6 +929,49 @@ def backfill_card_links(
 # --- human summary ------------------------------------------------------------
 
 
+def start_card_work(key: str, *, note: str = "") -> dict[str, Any]:
+    """Report that work on *key* has begun, so the card's column follows.
+
+    The agent-initiated half of the card's *double registration*.  An agent
+    that has just picked up a card calls this instead of hand-editing a board
+    file: it resolves the key exactly like ``kanban card`` does, applies the
+    ``in-progress`` transition (``issue_store.start_work``), persists the
+    ledger, and lets the normal outbound ``issue_update`` move the card when
+    the Kanban reader applies it (the frame is derived there from the status
+    through ``ISSUE_TO_FRAME`` — never written from this side).
+
+    Returns a JSON-able report.  ``started`` is False, with a ``reason``, when
+    the key resolves to no issue (never invent one) or when the transition was
+    refused because the work is already finished.
+    """
+    report = resolve(key)
+    issue_id = report.get("issue_id")
+    out: dict[str, Any] = {
+        "input": key,
+        "card_id": report.get("card_id"),
+        "issue_id": issue_id,
+        "started": False,
+        "reason": "",
+        "warnings": list(report.get("warnings") or []),
+    }
+    if not issue_id:
+        out["reason"] = (
+            "no linked issue for this key — nothing to report "
+            "(repair the link with `kanban backfill-links`)"
+        )
+        return out
+
+    issues = issue_store.load_issues()
+    ok, message = issue_store.start_work(issues, str(issue_id), note=note)
+    if ok:
+        issue_store.save_issues(issues)
+    out["started"] = ok
+    out["message"] = message
+    if not ok:
+        out["reason"] = message
+    return out
+
+
 def status_summary() -> dict[str, Any]:
     """One screen: config, board, map health, both queues."""
     return {
@@ -956,6 +999,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="sync config, board, map health, queue depths")
+
+    p_start = sub.add_parser(
+        "start",
+        help="report that work has begun (status in-progress → moves the card)",
+    )
+    p_start.add_argument(
+        "key", help="card id, issue id, or card title (prefix ok)"
+    )
+    p_start.add_argument(
+        "--note", default="", help="appended to the issue's evidence trail"
+    )
 
     p_card = sub.add_parser(
         "card", help="resolve a card/issue key and show both sides"
@@ -1003,6 +1057,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "status":
         _print(status_summary())
+    elif args.cmd == "start":
+        _print(start_card_work(args.key, note=args.note))
     elif args.cmd == "keys":
         _print(key_anatomy())
     elif args.cmd == "junk":

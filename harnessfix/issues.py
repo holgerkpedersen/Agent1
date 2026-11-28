@@ -479,6 +479,68 @@ def claim_card_for_work(issue_id: str) -> tuple[bool, str]:
     return True, f"claimed card {card_id} for session {ident.session_id()}"
 
 
+#: The status an issue carries while Agent1 is working on it.  It is the ONLY
+#: signal the board can derive a column from: Kanban's
+#: ``_sync_card_to_issue_status`` maps a status to a frame title through its
+#: own ``ISSUE_TO_FRAME`` table, so a claimed card whose issue stays ``open``
+#: leaves the board showing nothing at all about the work in progress.
+WORKING_STATUS = "in-progress"
+
+
+def start_work(
+    issues: list[dict[str, Any]],
+    issue_id: str,
+    note: str = "",
+) -> tuple[bool, str]:
+    """Report that work on *issue_id* has begun (status → ``in-progress``).
+
+    This is the Agent1 half of the card's *double registration*: the issue
+    status and the card's frame are two registrations of the same workflow
+    state, and only the status is authoritative on this side.  The Kanban
+    reader derives the column from it (``ISSUE_TO_FRAME``), so emitting an
+    ``issue_update`` here is what moves the card, and writing the board file
+    directly would be the wrong fix (see ``kanban_bridge`` module docstring).
+
+    Deliberately narrow, because this runs on a *user-triggered* path:
+
+    * idempotent — an issue already ``in-progress`` is left untouched and
+      emits nothing, so repeated Work requests cannot flood the outbox with
+      status echoes (Kanban treats a status echo as "not a move" anyway);
+    * never reopens finished work — an issue in ``RESOLVED_STATUSES`` is
+      refused instead of being pulled back to ``in-progress``;
+    * ``planned``/``open``/any non-terminal status have no opinion to protect,
+      so they transition.
+
+    Callers own persistence (``load_issues`` → ``start_work`` →
+    ``save_issues``), matching ``resolve``/``update_issue``.
+
+    Returns ``(ok, message)``.
+    """
+    it = find_by_id(issues, issue_id)
+    if it is None:
+        return False, f"no such issue {issue_id!r}"
+
+    status = str(it.get("status") or "open")
+    if status == WORKING_STATUS:
+        return True, f"{issue_id} is already {WORKING_STATUS} — nothing to report"
+    if status in RESOLVED_STATUSES:
+        # The card is finished. Moving it back to "being worked on" would
+        # reopen completed work, which the Kanban side refuses to do on a
+        # status echo; refuse here instead of emitting a message it drops.
+        return False, f"{issue_id} is {status} — refusing to reopen it for work"
+
+    it["status"] = WORKING_STATUS
+    it["updated_at"] = _now()
+    if note:
+        it["evidence"] = _with_evidence_note(str(it.get("evidence") or ""), note)
+
+    payload = dict(it)
+    payload["op"] = "issue_update"
+    _enqueue_sync("issue_update", issue_id, payload)
+
+    return True, f"{issue_id} {status} → {WORKING_STATUS}"
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

@@ -1051,6 +1051,24 @@ def _apply_card_work(payload: dict[str, Any]) -> bool:
         logger.warning("card_work refused for %s: %s", source_id, message)
         return True
 
+    # Report the status transition, so the card's *column* follows the work.
+    # Status and frame are two registrations of one workflow state, and the
+    # issue status is the only one this side may write: the Kanban reader
+    # derives the frame from it (``_sync_card_to_issue_status`` →
+    # ``ISSUE_TO_FRAME``). Claiming without this left a card the user had
+    # asked Agent1 to work on sitting in its old column, looking untouched.
+    # Best-effort: a reporting failure must never undo a successful claim.
+    try:
+        issues = issue_store.load_issues()
+        ok, status_message = issue_store.start_work(
+            issues, issue_id, note="Agent1 started work"
+        )
+        if ok:
+            issue_store.save_issues(issues)
+        logger.info("card_work %s: %s", issue_id, status_message)
+    except Exception as exc:  # noqa: BLE001 — reporting is not the primary op
+        logger.warning("card_work: status report failed for %s: %s", issue_id, exc)
+
     logger.info("card_work accepted for %s: %s", source_id, message)
     return True
 

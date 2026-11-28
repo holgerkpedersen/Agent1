@@ -54,6 +54,13 @@ _KANBAN_HELP = """kanban - Inspect the Kanban ↔ Agent1 bridge (one card, both 
   kanban keys
       Every key that travels between the repos and what it means.
 
+  kanban start <key> [--note "…"]
+      Report that work on a card has BEGUN: sets the linked issue to
+      in-progress and syncs it, so the card moves to the column that status
+      maps to ('On-going'). Status is the only half Agent1 may write — the
+      board derives the frame from it. Refuses to reopen finished work, and
+      reports nothing when the issue is already in-progress.
+
   kanban sync-descriptions [--dry-run]
       Copy Kanban card descriptions into issues whose fields are empty
       (kanban→agent1 used to drop the body). Dry-run by default is NOT the
@@ -160,6 +167,8 @@ class KanbanCommand(Command):
             self._cmd_purge(rest, agent)
         elif sub == "claim":
             self._cmd_claim(rest, agent)
+        elif sub == "start":
+            self._cmd_start(rest, agent)
         elif sub == "takeover":
             self._cmd_takeover(rest, agent)
         elif sub == "release":
@@ -253,6 +262,28 @@ class KanbanCommand(Command):
 
         if full:
             _show(view)
+
+    # ── start ────────────────────────────────────────────────────────────
+
+    def _cmd_start(self, args: list[str], agent: "Agent") -> None:
+        """Report that work has begun, so the card's column follows."""
+        if is_plan_mode(agent.mode):
+            self.error("kanban start is blocked in plan mode (read-only session).")
+            return
+        key = " ".join(a for a in args if not a.startswith("--")).strip()
+        if not key:
+            self.error(
+                "Usage: kanban start <card-id | issue-id | card title>\n"
+                "       Reports status in-progress, which moves the card to the\n"
+                "       'On-going' column on the Kanban side's next poll."
+            )
+            return
+        note = ""
+        if "--note" in args:
+            i = args.index("--note")
+            if i + 1 < len(args):
+                note = args[i + 1]
+        _show(ki.start_card_work(key, note=note))
 
     # ── purge ────────────────────────────────────────────────────────────
 

@@ -867,14 +867,14 @@
     "locations": [
       "kanban:d7e09002e0324473a7e5e95a09299ed6"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "[intent 36] to execute/verify timeout=300\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m pytest tests/test_kanban_sync.py -q 2>&1 | findstr /n \".\"\n  [intent 37] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py --statistics 2>&1 | findstr /n \".\"\n  [intent 38] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py --statistics\n  [intent 39] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py",
+    "evidence": "[intent 36] to execute/verify timeout=300\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m pytest tests/test_kanban_sync.py -q 2>&1 | findstr /n \".\"\n  [intent 37] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py --statistics 2>&1 | findstr /n \".\"\n  [intent 38] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py --statistics\n  [intent 39] to execute/verify (command)\nrun executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev): cd /d C:\\Dev\\Kanban && python -m ruff check tests/test_kanban_sync.py\n[note] Shipped the small-model intent summariser. New module agent_core/llm/intent_summary.py (clean_intent_reply, IntentSummarizer, build_intent_summary_fn) asks the dedicated Jev small model (build_provider(..., single=True)) for ONE plain-language sentence per run command. tool_loop.ToolLoopRunner._command_intents maps command -> sentence for each planned run call, and the INTENT, QUIET and NORMAL renderers print that sentence instead of the generic scaffolding phrase. Fail-open: an absent model, a timeout, a provider error or an empty reply keeps the existing heuristic phrase, so display never breaks a turn. CLEAN already printed the real command with its purpose, so it never showed the generic placeholder. Tests: tests/test_intent_summary.py (27 passed); existing display/tool-loop suites 192 passed; ruff clean.",
     "suggested_approach": "This can be much cleaner in AGENT_DISPLAY_MODE=clean\n\nIntent is not accurate. It's much too generic. Make a better effort to explain the intent, using a NPU model to summarize the run command content.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T19:37:39+00:00",
     "parent_card_id": "d7e09002e0324473a7e5e95a09299ed6"
   },
   {

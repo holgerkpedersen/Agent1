@@ -143,10 +143,35 @@ finished work. Blocked in plan mode.
   still show unrelated pending changes — verify what is actually staged before
   attributing work to a card.
 
-## Step 4 — do the work, then close the loop
+## Step 4 — announce that work has begun, do the work, then close the loop
 
-Work the issue with the normal tools (`issue show`, `fix`, `implement`). When
-it is done:
+Status and column are **two registrations of one workflow state**. The status is
+the only half Agent1 may write: the Kanban side derives the column from it
+(`_sync_card_to_issue_status` → `ISSUE_TO_FRAME`). So a card does not move
+because you work on it — it moves because a status transition reaches the board.
+
+Report the transition first, or the card sits in its old column looking
+untouched for the whole task:
+
+```
+kanban start <card-id> --note "picking this up"
+```
+
+It resolves the key like `kanban card`, sets the issue to `in-progress` (which
+maps to the `On-going` column), persists the ledger, and lets the normal
+outbound `issue_update` move the card on the board's next poll. Three rules it
+enforces, matching the board's own guards:
+
+- finished work is never reopened — `resolved`/`wontfix` is refused, not reset;
+- a repeat call is harmless and sends nothing twice (a status echo is not a
+  transition);
+- a card with no linked issue reports that and writes nothing — repair the link
+  with `kanban backfill-links` first, never invent an issue.
+
+Blocked in plan mode. A failed status report never undoes a successful claim.
+
+Then work the issue with the normal tools (`issue show`, `fix`, `implement`).
+When it is done:
 
 ```
 issue resolve <id> resolved --note "…"

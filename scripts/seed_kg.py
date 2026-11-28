@@ -259,7 +259,7 @@ SEED: dict[str, dict[str, Any]] = {
             "llm_chat_fn/execute_tool_fn until answer or budget."
         ),
         "_run_chained_tool_loop": (
-            "turn_loop.py (~238): async runner for one chained REPL turn; "
+            "turn_loop.py (~260): async runner for one chained REPL turn; "
             "returns text, messages, llm error, loop."
         ),
     },

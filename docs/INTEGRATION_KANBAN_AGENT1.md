@@ -365,7 +365,8 @@ task action.
 The bridge writes state; the read side answers "what does card X say, and where is
 the link?" without hand-reading four files. Both live in Agent1 and are read-only
 except the repair subcommands (`sync-descriptions`, `backfill-links`, `purge`),
-which preview first and only write when explicitly told to:
+which preview first and only write when explicitly told to, and `start`, which
+writes one thing: the issue status that the board derives a column from.
 
 | Command | Owner | What it gives you |
 | --- | --- | --- |
@@ -373,6 +374,7 @@ which preview first and only write when explicitly told to:
 | `kanban card <key> [--full]` | same → `issue_view` + `composed_description` | resolves a **card id, issue id, card title or unique title prefix**; prints both sides, which hop found the link, column→status, the composed description, queued messages about that key |
 | `kanban queue [--limit N]` | same → `queue_status` | unprocessed messages in **both** directions, each resolved to an issue id |
 | `kanban board [board-id]` | same → `board_view` | frames with titles, the issue status each column maps to, and the cards |
+| `kanban start <key> [--note "…"]` | same → `start_card_work` | the agent-initiated half of the card's double registration: resolves the key, applies the `in-progress` transition (`issue_store.start_work`) and persists the ledger, so the normal outbound `issue_update` moves the card to the column that status maps to (`ISSUE_TO_FRAME` → `On-going`). Status is the only half Agent1 writes — the frame is never written from this side. Refuses to reopen finished work, sends nothing when the status is already `in-progress`, and reports (writes nothing) when the key has no linked issue. Blocked in plan mode |
 | `kanban keys` | same → `key_anatomy` | every key that travels between the repos and what it means |
 | `kanban sync-descriptions [--dry-run]` | same → `sync_descriptions` | fills EMPTY issue fields from the card body (backfill for issues created before the bridge carried the body); never overwrites text; blocked in plan mode |
 | `kanban purge [apply\|undo\|backups] [--board ID]` | same → `harnessfix/kanban_purge.py:plan_purge` / `apply_purge` / `restore_board` | deletes meaningless cards — exact placeholders (`x`, `bench`, `high`…) and pytest temp-path titles. **Read-only preview by default**; writes only on `apply`; `undo` restores the last backup and is itself undoable; `backups` lists them; blocked in plan mode |
