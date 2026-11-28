@@ -34,6 +34,9 @@ from agent_core.pytest_cmd_policy import (
     pytest_flag_conflict as _pytest_flag_conflict,
 )
 from agent_core.pytest_gate import effective_repo_root as _effective_repo_root
+from agent_core.run_background_guard import (
+    listener_launch_refusal as _listener_launch_refusal,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from agent import Agent
@@ -1158,6 +1161,15 @@ async def _nlp_run(agent: "Agent", args: dict[str, Any]) -> str:
     blocked = _blocked_shell_command(cmd_to_run)
     if blocked:
         return f"Error: Dangerous command blocked ({blocked}): {cmd_to_run}"
+    # A detached launch outlives the turn: the timeout kill cannot reach it
+    # and it inherits this tool's output pipes, so a later read blocks until
+    # it exits.  Kanban card 670dfe8d saw `start /b python -m src.agent1.app`
+    # freeze the machine for 8 hours.  Refused BEFORE any process starts,
+    # with the bounded replacement named.  Bounded forms (`start /wait`,
+    # `Start-Process -Wait`, a foreground run) pass straight through.
+    listener_refusal = _listener_launch_refusal(cmd_to_run)
+    if listener_refusal:
+        return listener_refusal
     # TIER-2 execution boundary.  The destructive block-list above is a
     # regex list, not a sandbox: it blocks `Remove-Item -Recurse` but not
     # `iex`, `Set-Content`, `Invoke-WebRequest` or `Start-Process`, so on
