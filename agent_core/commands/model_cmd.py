@@ -81,6 +81,25 @@ def _live_provider_name(agent: Any) -> str:
     return name if isinstance(name, str) else ""
 
 
+def _is_zen_model(model_name: str) -> bool:
+    """True when *model_name* belongs to the keyless opencode-zen FREE tier.
+
+    Uses the catalog's ``_zen_free_tier_prefixes`` (``opencode-zen/``,
+    ``zen/``) so no concrete model name is hardcoded here.  The listing uses
+    this to keep the free-tier block visible when the session is pinned to one
+    of its ids, even though the block is hidden by default.
+    """
+    if not model_name:
+        return False
+    lowered = str(model_name).strip().lower()
+    try:
+        from agent_core.constants import _ZEN_TIER_PREFIXES
+
+        return lowered.startswith(tuple(_ZEN_TIER_PREFIXES))
+    except Exception:
+        return lowered.startswith(("opencode-zen/", "zen/"))
+
+
 @dataclass
 class _PickerEntry:
     """One selectable row in the interactive ``/model`` picker."""
@@ -113,10 +132,11 @@ class ModelCommand(Command):
     @property
     def help_text(self) -> str:
         return (
-            "model [pick|list|load|unload|reload|provider|profile|jev|"
+            "model [pick|list|load|unload|reload|provider|profile|jev|zen|"
             "reset-quota] - Show and pick LLM models / manage providers "
             "('model' alone = picker; jev = the dedicated Jev decision model; "
-            "reset-quota = clear a persisted free-tier quota block)"
+            "zen = also list the keyless opencode-zen free tier, hidden by "
+            "default; reset-quota = clear a persisted free-tier quota block)"
         )
 
     async def execute(self, args: list[str], agent: "Agent") -> bool:
@@ -178,6 +198,16 @@ class ModelCommand(Command):
             self._list_models(
                 agent, interactive=True, openrouter_free_only=not show_paid
             )
+            return True
+
+        if sub == "zen":
+            # `model zen` — show the keyless opencode-zen FREE catalog.
+            # Hidden from the default listing on purpose (the tier is gated to
+            # the OpenCode app and its quota is account-wide), so this is the
+            # explicit opt-in for a Go subscriber who still wants it.  Lists
+            # only (no picker prompt), matching `model openrouter`, so piped /
+            # non-TTY input can never block here.
+            self._list_models(agent, interactive=True, show_zen=True)
             return True
 
         if sub in ("prices", "price"):
@@ -417,7 +447,7 @@ class ModelCommand(Command):
             return []
 
     async def _handle_bare(
-        self, agent: "Agent", force_interactive: bool = False
+        self, agent: "Agent", force_interactive: bool = False, show_zen: bool = False
     ) -> None:
         """``/model`` with no arguments — list, then let the user pick.
 
@@ -434,16 +464,19 @@ class ModelCommand(Command):
                 interactive = False
 
         if not interactive:
-            self._list_models(agent)
+            self._list_models(agent, show_zen=show_zen)
             return
 
-        self._list_models(agent, interactive=True)
-        choice = await self._prompt_model_choice(agent)
+        self._list_models(agent, interactive=True, show_zen=show_zen)
+        choice = await self._prompt_model_choice(agent, show_zen=show_zen)
         if choice:
             await self._switch_model([choice], agent)
 
     def _catalog_entries(
-        self, agent: "Agent", openrouter_free_only: bool = True
+        self,
+        agent: "Agent",
+        openrouter_free_only: bool = True,
+        show_zen: bool = False,
     ) -> list[_PickerEntry]:
         """Numbered rows for the FULL ``/model`` listing (all providers).
 
@@ -470,7 +503,11 @@ class ModelCommand(Command):
             )
 
         # ---- opencode-zen FREE tier ----
-        for key in zen_models:
+        # Hidden unless *show_zen*: the free tier is gated to the OpenCode app
+        # and its quota is account-wide (see config.zen_free_default), so
+        # offering it in the default picker sends the user into a dead end.
+        # ``model zen`` brings it back for a Go subscriber who wants it.
+        for key in zen_models if show_zen else ():
             entries.append(
                 _PickerEntry(
                     number=0,
@@ -537,14 +574,16 @@ class ModelCommand(Command):
             entry.number = i
         return entries
 
-    async def _prompt_model_choice(self, agent: "Agent") -> str | None:
+    async def _prompt_model_choice(
+        self, agent: "Agent", show_zen: bool = False
+    ) -> str | None:
         """Ask for a model number; return the query to hand to ``_switch_model``.
 
         Accepts a number from the shown listing (any provider), a bare name,
         or a ``provider/name`` key.  Empty input, ``q``/``quit``, EOF and Ctrl+C all
         cancel without switching anything (listing stays read-only).
         """
-        entries = self._catalog_entries(agent)
+        entries = self._catalog_entries(agent, show_zen=show_zen)
         hint = "  Pick a model number"
         if entries:
             hint += f" (1-{entries[-1].number})"
@@ -575,6 +614,7 @@ class ModelCommand(Command):
         agent: "Agent",
         interactive: bool = False,
         openrouter_free_only: bool = True,
+        show_zen: bool = False,
     ) -> None:
         """Show available models per LLM provider (LM Studio + opencode).
 
@@ -618,7 +658,9 @@ class ModelCommand(Command):
         # order is fixed by _catalog_entries: opencode, opencode-zen, llama,
         # openrouter, lemonade, lmstudio.
         entries = self._catalog_entries(
-            agent, openrouter_free_only=openrouter_free_only
+            agent,
+            openrouter_free_only=openrouter_free_only,
+            show_zen=show_zen,
         )
         _num = {e.value: e.number for e in entries}
 
@@ -652,7 +694,14 @@ class ModelCommand(Command):
             print("            (models appear once the connection works)\n")
 
         # ---- opencode-zen FREE tier (no API key required) ----
-        if zen_models:
+        # Hidden by default: the keyless tier is gated to the OpenCode app and
+        # its quota is account-wide, so a model picked here is a dead end for
+        # Agent1 (see the caveat on ``settings.zen_free_default``).  ``model
+        # zen`` shows it again for a Go subscriber.  When the ACTIVE model is a
+        # zen id the block stays visible, so the user can always see the row
+        # they are pinned to.
+        show_zen_block = show_zen or _is_zen_model(current)
+        if show_zen_block and zen_models:
             print(f"\n  [opencode-zen] {len(zen_models)} FREE model(s) — no API key:\n")
             for key in zen_models:
                 print(_row(key, "  (provider=opencode-zen, free)"))
@@ -661,7 +710,11 @@ class ModelCommand(Command):
                 # Stated once, below the list: annotating a row would corrupt
                 # the number-to-model mapping used by `model <number>`.
                 print(f"            {note}")
-        else:
+            print(
+                "            (free tier is gated to the OpenCode app — "
+                "`model zen` toggles this block)"
+            )
+        elif show_zen_block:
             print("\n  [opencode-zen] free tier unreachable — check network\n")
 
         # ---- llama.cpp (llama-server) models ----

@@ -455,10 +455,15 @@ class TestSwitchModelPrefersOpencode:
 
 
 class TestModelListShowsZenFreeTier:
-    """Regression: the keyless opencode-zen FREE tier must appear in
-    `model list` even without an API key (the user reported free models like
-    nemotron-3.5-lightning-free were missing — they live under
-    opencode-zen, not opencode-go)."""
+    """The keyless opencode-zen FREE tier is HIDDEN from the default
+    `model list` and shown only on the explicit `model zen` opt-in.
+
+    Card 356b7c2e ("Remove the opencode-zen freetier models"): "all
+    opencode-zen/*-free models should be removed from the model command
+    output, since they cannot be used outside opencode."  The tier stays
+    reachable (the plan forbids deleting zen support) but no longer
+    advertises itself by default, and it is still listed when the session is
+    actually pinned to a zen id."""
 
     @staticmethod
     def _opencode_agent():
@@ -479,7 +484,8 @@ class TestModelListShowsZenFreeTier:
         )()
         return type("A", (), {"llm": llm})()
 
-    def test_list_includes_zen_free_models(self, monkeypatch, capsys):
+    def test_list_hides_zen_free_models_by_default(self, monkeypatch, capsys):
+        """Card 356b7c2e: the free tier must NOT appear in the default output."""
         from agent_core.commands.model_cmd import ModelCommand
 
         cmd = ModelCommand()
@@ -531,10 +537,122 @@ class TestModelListShowsZenFreeTier:
 
         cmd._list_models(agent)
         out = capsys.readouterr().out
+        assert "[opencode-zen]" not in out
+        assert "opencode-zen/hy3-free" not in out
+        assert "opencode-zen/nemotron-3.5-lightning-free" not in out
+
+    def test_zen_opt_in_shows_zen_free_models(self, monkeypatch, capsys):
+        """`model zen` (``show_zen=True``) is the explicit escape hatch that
+        still lists the tier — the support is hidden, not deleted."""
+        from agent_core.commands.model_cmd import ModelCommand
+
+        cmd = ModelCommand()
+        agent = self._opencode_agent()
+        monkeypatch.setattr(
+            "agent_core.commands.model_cmd._lms.get_models_status", lambda: []
+        )
+        monkeypatch.setattr(
+            "agent_core.config.load_agent_settings",
+            lambda: type(
+                "S",
+                (),
+                {
+                    "llm_provider": "opencode",
+                    "opencode_server_url": "http://127.0.0.1:4096",
+                    "opencode_password": "",
+                    "opencode_api_url": "https://opencode.ai/zen/go/v1",
+                    "opencode_api_key": "sk-test",
+                },
+            )(),
+        )
+        monkeypatch.setattr(
+            "agent_core.constants.load_model_json",
+            lambda: {"model": _default_llm(), "provider": "opencode"},
+        )
+        monkeypatch.setattr(
+            "agent_core.commands.model_cmd.ModelCommand._opencode_catalog",
+            lambda self, agent: (
+                [_default_llm(), _default_llm()],
+                [
+                    "opencode-zen/hy3-free",
+                    "opencode-zen/nemotron-3.5-lightning-free",
+                    "opencode-zen/laguna-s-2.1-free",
+                ],
+                True,
+            ),
+        )
+
+        cmd._list_models(agent, show_zen=True)
+        out = capsys.readouterr().out
         assert "[opencode-zen]" in out
         assert "opencode-zen/nemotron-3.5-lightning-free" in out
         assert "opencode-zen/hy3-free" in out
         assert "no API key" in out
+
+    def test_pinned_zen_model_still_shows_its_own_block(self, monkeypatch, capsys):
+        """When the session is pinned to a zen id the block stays visible, so
+        the active model can always be found in the listing."""
+        from agent_core.commands.model_cmd import ModelCommand
+
+        cmd = ModelCommand()
+        agent = self._opencode_agent()
+        agent.llm.model_name = "opencode-zen/hy3-free"
+        monkeypatch.setattr(
+            "agent_core.commands.model_cmd._lms.get_models_status", lambda: []
+        )
+        monkeypatch.setattr(
+            "agent_core.config.load_agent_settings",
+            lambda: type(
+                "S",
+                (),
+                {
+                    "llm_provider": "opencode",
+                    "opencode_server_url": "http://127.0.0.1:4096",
+                    "opencode_password": "",
+                    "opencode_api_url": "https://opencode.ai/zen/go/v1",
+                    "opencode_api_key": "sk-test",
+                },
+            )(),
+        )
+        monkeypatch.setattr(
+            "agent_core.constants.load_model_json",
+            lambda: {"model": "opencode-zen/hy3-free", "provider": "opencode"},
+        )
+        monkeypatch.setattr(
+            "agent_core.commands.model_cmd.ModelCommand._opencode_catalog",
+            lambda self, agent: ([], ["opencode-zen/hy3-free"], False),
+        )
+
+        cmd._list_models(agent)
+        out = capsys.readouterr().out
+        assert "[opencode-zen]" in out
+        assert "opencode-zen/hy3-free" in out
+
+    def test_zen_subcommand_lists_without_prompting(self, monkeypatch):
+        """`model zen` is the opt-in: it must pass ``show_zen=True`` down to the
+        listing, list ONLY (``interactive`` never forces a picker prompt), and
+        never touch the interactive choice prompt — otherwise piped/non-TTY
+        input could block."""
+        import asyncio
+        from agent_core.commands.model_cmd import ModelCommand
+
+        cmd = ModelCommand()
+        agent = self._opencode_agent()
+        seen: dict[str, object] = {}
+
+        monkeypatch.setattr(
+            ModelCommand,
+            "_list_models",
+            lambda self, agent, **kw: seen.update(kw),
+        )
+
+        async def _boom(*_a, **_kw):
+            raise AssertionError("model zen must not prompt for a choice")
+
+        monkeypatch.setattr(ModelCommand, "_prompt_model_choice", _boom)
+
+        assert asyncio.run(cmd.execute(["zen"], agent)) is True
+        assert seen.get("show_zen") is True
 
     def test_exhausted_quota_note_reaches_the_listing(self, monkeypatch, capsys):
         """Regression: the provider recorded the exhausted state in
@@ -577,7 +695,7 @@ class TestModelListShowsZenFreeTier:
         # Simulate what _zen_free_catalog stores after a real probe.
         cmd._zen_note = "free-tier quota currently exhausted"
 
-        cmd._list_models(agent)
+        cmd._list_models(agent, show_zen=True)
         out = capsys.readouterr().out
         assert "quota currently exhausted" in out
         # The note sits on its own line, never inside a selectable row.
@@ -988,25 +1106,37 @@ class TestLmstudioSelectionPrecedence:
             lambda name, provider=None: None,
         )
 
-    def test_number_index_selects_row_of_full_listing(self, monkeypatch):
-        """A bare number selects row N of the FULL listing (all providers),
-        not LM Studio item N — the task: numbers for every model, not only
-        LM Studio.  Fixture order is opencode(go) -> opencode-zen(free) ->
-        lmstudio, so row 3 is the second zen model."""
-        import asyncio
+    def test_number_index_selects_row_of_full_listing(self, monkeypatch, capsys):
+        """Numbers are GLOBAL across the full listing (all providers), not
+        LM Studio item N — the task: numbers for every model, not only LM
+        Studio.  Fixture order is opencode(go) -> lmstudio (the zen free tier
+        is hidden by default), so row 2 is the FIRST LM Studio model.
+
+        Asserted on the listing/catalog rather than by switching: gemma-4-26b
+        is unloaded, so ``_switch_model`` would hit the real LM Studio load
+        API.  The switch-by-number path itself is covered by
+        ``test_number_index_selects_lmstudio_by_global_number`` (loaded model).
+        """
         from agent_core.commands.model_cmd import ModelCommand
 
         cmd = ModelCommand()
         agent = self._agent()
         self._patch_common(monkeypatch, cmd)
 
-        asyncio.run(cmd._switch_model(["3"], agent))  # row 3 of full listing
-        assert agent.llm.model_name == "opencode-zen/hy3-free"
+        cmd._list_models(agent)
+        out = capsys.readouterr().out
+        # LM Studio rows print the DISPLAY name, keyed by the global number.
+        row = next(line for line in out.splitlines() if "Gemma 4 26B" in line)
+        assert " 2." in row
+
+        entries = {e.number: e.value for e in cmd._catalog_entries(agent)}
+        assert entries[1] == _default_llm()  # row 1 = opencode(go)
+        assert entries[2] == "gemma-4-26b"  # row 2 = first LM Studio model
 
     def test_number_index_selects_lmstudio_by_global_number(self, monkeypatch):
         """LM Studio models are selectable by their GLOBAL listing number.
-        Fixture: 1 opencode(go) + 2 zen(free) => LM Studio starts at row 4,
-        so laguna (3rd LM Studio model) is row 6."""
+        Fixture: 1 opencode(go) + 0 zen (free tier hidden) => LM Studio starts
+        at row 2, so laguna (3rd LM Studio model) is row 4."""
         import asyncio
         from agent_core.commands.model_cmd import ModelCommand
 
@@ -1014,7 +1144,7 @@ class TestLmstudioSelectionPrecedence:
         agent = self._agent()
         self._patch_common(monkeypatch, cmd)
 
-        asyncio.run(cmd._switch_model(["6"], agent))  # global number of laguna
+        asyncio.run(cmd._switch_model(["4"], agent))  # global number of laguna
         assert agent.llm.model_name == "laguna-s-2.1"
 
     def test_number_index_with_dot_selects_lmstudio(self, monkeypatch):

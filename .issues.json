@@ -633,14 +633,14 @@
     "locations": [
       "kanban:356b7c2ed699425cb0b440c02a6fff6f"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Hidden the opencode-zen free tier from the default /model listing and picker (catalog + prompt flag threaded); added `model zen` opt-in that lists only. Tests: tests/test_model_helpers.py (45 passed), full suite 5614 passed, 23 skipped.",
     "suggested_approach": "all opencode-zen/*-free models should be removed from the model command output, since they cannot be used outside opencode.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:21+00:00",
-    "resolved_at": null,
+    "resolved_at": "2026-11-28T00:02:25+00:00",
     "parent_card_id": "356b7c2ed699425cb0b440c02a6fff6f"
   },
   {
