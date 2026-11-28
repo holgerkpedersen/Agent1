@@ -256,6 +256,31 @@ def board_view(board_id: Optional[str] = None) -> dict[str, Any]:
     }
 
 
+def _board_cards(board: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every card on a board view, whatever frame it sits in."""
+    return [c for frame in board["frames"] for c in frame["cards"]]
+
+
+def _card_id_prefix_matches(key: str) -> list[str]:
+    """Full card ids on the active board that *key* is a prefix of.
+
+    The board UI, the generated card listings and ``kanban board`` all show
+    the first 8 characters of a uuid4 hex id, so a pasted id is a prefix far
+    more often than not. Only hex-looking keys are considered, so a title like
+    ``"ccli"`` can never be mistaken for an id.
+    """
+    needle = str(key).strip().lower()
+    if not needle or any(ch not in "0123456789abcdef" for ch in needle):
+        return []
+    return sorted(
+        {
+            str(card.get("id", ""))
+            for card in _board_cards(board_view())
+            if str(card.get("id", "")).lower().startswith(needle)
+        }
+    )
+
+
 def find_card(board: dict[str, Any], key: str) -> Optional[dict[str, Any]]:
     """A card from a board view by id, title (exact), or unique title prefix.
 
@@ -357,6 +382,39 @@ def resolve(key: str) -> dict[str, Any]:
             "the link was recovered from the ledger; .card_id_map.json has no "
             "entry for this card (run `issue`/bridge traffic to heal it)"
         )
+        return report
+
+    # A card id shown as its 8-character prefix (the board UI, `kanban board`
+    # output and the generated card listings all truncate to 8) must resolve
+    # like the full id. This runs *after* the ledger lookups above so a real
+    # entry always wins over the heuristic, and ambiguity is reported, never
+    # guessed.
+    id_prefix_matches = _card_id_prefix_matches(key)
+    if len(id_prefix_matches) > 1:
+        report["kind"] = "card-prefix"
+        report["warnings"].append(
+            f"{key!r} matches {len(id_prefix_matches)} cards on the active board — "
+            f"use more characters: {', '.join(id_prefix_matches)}"
+        )
+        return report
+    if id_prefix_matches:
+        full_id = id_prefix_matches[0]
+        report["kind"] = "card"
+        report["card_id"] = full_id
+        report["hops"].append(
+            f"card id prefix {key!r} → card {full_id} on the active board"
+        )
+        prefixed_issue = kb.resolve_id(full_id, id_map) or (
+            kb._find_issue_by_card_location(issues, full_id) or {}
+        ).get("id")
+        if prefixed_issue:
+            report["issue_id"] = prefixed_issue
+            report["hops"].append(f"card {full_id} → issue {prefixed_issue}")
+        else:
+            report["warnings"].append(
+                "the card is on the board but the bridge has never linked it to "
+                "an issue — inbound update/move/delete messages for it are no-ops"
+            )
         return report
 
     board = board_view()

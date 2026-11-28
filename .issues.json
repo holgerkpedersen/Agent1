@@ -813,15 +813,16 @@
     "locations": [
       "kanban:0c58c433dbaf4250b59d23af2fe570a7"
     ],
-    "status": "open",
+    "status": "in-progress",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] verifying the status -> frame move end-to-end",
     "suggested_approach": "When the Agent1 is working on a card, it should report where in the Status and Frame processing the card should be, setting the Frame column of the Kanban Card.\n\nWe have a kind of double registration on these two fields.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
     "resolved_at": null,
-    "parent_card_id": "0c58c433dbaf4250b59d23af2fe570a7"
+    "parent_card_id": "0c58c433dbaf4250b59d23af2fe570a7",
+    "updated_at": "2026-11-28T21:16:47+00:00"
   },
   {
     "id": "iss-general-kanban_670dfe8d8d1a40b988e60bf5c3e548f8",

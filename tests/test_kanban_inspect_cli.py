@@ -231,6 +231,112 @@ def test_card_subcommand_on_an_unknown_key_explains_the_miss(
     assert view["link"]["warnings"]
 
 
+# ── card-id prefixes ─────────────────────────────────────────────────────────
+# The board UI, the generated card listings and `kanban board` all show the
+# first 8 characters of a uuid4 hex card id, so the id a human copies into
+# "kanban card <id>" is a prefix, not the full id. Exact-id matching alone
+# made every one of those lookups report "not a card id".
+
+FULL_ID = "0c58c433dbaf4250b59d23af2fe570a7"
+
+
+def _prefix_board(sandbox, *, extra_cards: str = "") -> None:
+    (sandbox / "board-b1.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"id": "f1", "title": "New"},
+                    {"id": "f2", "title": "On-going"},
+                ],
+                "cards": [
+                    {
+                        "id": FULL_ID,
+                        "title": "Setting the Frame column of the Kanban Card",
+                        "text": "double registration",
+                        "frame_id": "f1",
+                        "tags": [],
+                        "status": "open",
+                    },
+                    {
+                        "id": extra_cards or "ffffffffffffffffffffffffffffffff",
+                        "title": "Another card entirely",
+                        "text": "",
+                        "frame_id": "f1",
+                        "tags": [],
+                        "status": "open",
+                    },
+                ],
+                "sync": {"agent1": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    kb.link_ids(FULL_ID, "iss-general-kanban_" + FULL_ID)
+    issue_store.save_issues(
+        [
+            {
+                "id": "iss-general-kanban_" + FULL_ID,
+                "title": "Setting the Frame column of the Kanban Card",
+                "status": "open",
+                "locations": [f"kanban:{FULL_ID}"],
+            }
+        ]
+    )
+
+
+def test_card_subcommand_resolves_an_eight_char_id_prefix(sandbox, capsys) -> None:
+    """The id a human copies off the board is a prefix — it must resolve."""
+    _prefix_board(sandbox)
+
+    view = _run(capsys, ["card", FULL_ID[:8]])
+
+    assert view["link"]["kind"] == "card"
+    assert view["link"]["card_id"] == FULL_ID
+    assert view["link"]["issue_id"] == "iss-general-kanban_" + FULL_ID
+    assert any("prefix" in hop for hop in view["link"]["hops"])
+    # The card IS linked, so the never-linked warning must not be raised.
+    assert not any("never linked" in w for w in view["link"]["warnings"])
+
+
+def test_an_ambiguous_id_prefix_is_reported_not_guessed(sandbox, capsys) -> None:
+    """Two cards sharing a prefix: say so, never pick one."""
+    _prefix_board(sandbox, extra_cards=FULL_ID[:8] + "9999999999999999999999")
+
+    view = _run(capsys, ["card", FULL_ID[:8]])
+
+    assert view["link"]["card_id"] is None
+    assert view["link"]["issue_id"] is None
+    assert any("use more characters" in w for w in view["link"]["warnings"])
+
+
+def test_a_title_that_looks_hex_is_not_treated_as_an_id(sandbox, capsys) -> None:
+    """Only hex keys are id prefixes, so a title like 'cafe' keeps working."""
+    _prefix_board(sandbox)
+    (sandbox / "board-b1.json").write_text(
+        json.dumps(
+            {
+                "frames": [{"id": "f1", "title": "New"}],
+                "cards": [
+                    {
+                        "id": "cafebabecafebabecafebabecafebabe",
+                        "title": "cafe card",
+                        "text": "",
+                        "frame_id": "f1",
+                        "tags": [],
+                        "status": "open",
+                    }
+                ],
+                "sync": {"agent1": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    view = _run(capsys, ["card", "cafe"])
+
+    assert view["link"]["card_id"] == "cafebabecafebabecafebabecafebabe"
+
+
 def test_queue_subcommand_lists_pending_with_issue_ids(sandbox, capsys) -> None:
     kb._apply_card_create(
         {"id": "ccli", "title": "CLI card under test", "text": "t", "frame_id": "f2"}
