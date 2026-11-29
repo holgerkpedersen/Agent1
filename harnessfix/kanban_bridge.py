@@ -106,6 +106,27 @@ def _read_env_file_value(key: str) -> str | None:
     return None
 
 
+#: Spellings that mean "on".  The two Kanban switches disagreed: the master
+#: switch accepted ONLY "1" while the execute gate accepted these, so the same
+#: documented value could enable one gate and leave the other off.
+_TRUTHY_FLAG_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def env_flag_enabled(key: str) -> bool:
+    """True when boolean switch *key* is on: process env, else repo ``.env``.
+
+    ONE resolver for every Kanban switch, so a value means the same thing to all
+    of them.  An explicit process-env export wins; the repo ``.env`` is the
+    fallback, because nothing bridges ``.env`` into ``os.environ`` (see
+    :func:`sync_enabled`).  Anything unrecognised — including a typo or an empty
+    value — is OFF, so these gates keep failing closed.
+    """
+    value = os.environ.get(key)
+    if value is None:
+        value = _read_env_file_value(key)
+    return (value or "").strip().lower() in _TRUTHY_FLAG_VALUES
+
+
 def sync_enabled() -> bool:
     """True when Kanban sync is switched on — process env, else the repo ``.env``.
 
@@ -118,12 +139,12 @@ def sync_enabled() -> bool:
     ``.env`` did nothing unless the variable was also exported in the shell.
 
     Resolved the way every other ``.env`` value in this repo is: an explicit
-    process-env export wins, the file is the fallback.
+    process-env export wins, the file is the fallback.  Delegates to
+    :func:`env_flag_enabled` so this switch and ``KANBAN_CARD_WORK_EXECUTE``
+    accept the same spellings — they were different before, so one value could
+    enable the execute gate while leaving the master switch off.
     """
-    value = os.environ.get("KANBAN_SYNC_ENABLED")
-    if value is None:
-        value = _read_env_file_value("KANBAN_SYNC_ENABLED")
-    return (value or "").strip() == "1"
+    return env_flag_enabled("KANBAN_SYNC_ENABLED")
 
 
 def active_board_allows_agent1(working_dir: str | Path | None = None) -> bool:

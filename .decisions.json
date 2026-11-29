@@ -7306,5 +7306,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "350",
+    "date": "2026-11-29T14:30:50+00:00",
+    "title": "Change .env",
+    "context": "Edited C:\\Dev\\Agent1\\.env",
+    "decision": "edit modified .env without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      ".env"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "351",
+    "date": "2026-11-29T14:31:59+00:00",
+    "title": "Change tests/test_kanban_env_switches_resolve.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_kanban_env_switches_resolve.py (7335 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_kanban_env_switches_resolve.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kanban_env_switches_resolve.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

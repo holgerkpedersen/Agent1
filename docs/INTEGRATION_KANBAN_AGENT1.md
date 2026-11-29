@@ -131,7 +131,7 @@ sequenceDiagram
     participant K as Kanban app
 
     A->>S: issue created / resolved / promoted
-    S->>S: layer 1 — sync_enabled():<br/>KANBAN_SYNC_ENABLED env, then repo .env == "1"?
+    S->>S: layer 1 — sync_enabled():<br/>env_flag_enabled("KANBAN_SYNC_ENABLED"):<br/>process env, then repo .env, truthy?
     S->>S: layer 2 — active_board_allows_agent1():<br/>active.json → board-<id>.json → "sync"."agent1" is truthy?
     alt both gates pass (fail-closed otherwise)
         S->>E: enqueue({op:"issue_create|issue_update|issue_resolve", source_id, payload})
@@ -147,8 +147,8 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A["An issue changes in Agent1"] --> B{"process env KANBAN_SYNC_ENABLED set?"}
-    B -- yes --> C1{"value == \"1\""}
-    B -- no --> C2{"repo .env KANBAN_SYNC_ENABLED == \"1\"<br/>(_read_env_file_value)"}
+    B -- yes --> C1{"value truthy?<br/>(1/true/yes/on)"}
+    B -- no --> C2{"repo .env KANBAN_SYNC_ENABLED truthy?<br/>(_read_env_file_value)"}
     C1 -- no --> OFF["SYNC OFF — enqueue nothing (fail closed)"]
     C2 -- no --> OFF
     C1 -- yes --> D["active_board_allows_agent1()"]
@@ -420,6 +420,12 @@ board). Two properties are deliberate:
   `KANBAN_CARD_WORK_EXECUTE=1`. Syncing bookkeeping and spending model time are
   different risks, so they are different switches; with the second unset the op
   stays the old claim-and-report and `run_card_work` returns `None`.
+  Both are read through `kanban_bridge.env_flag_enabled`, so each resolves the
+  same way — process env first, then the repo `.env` — and accepts the same
+  spellings (`1`/`true`/`yes`/`on`; anything else is off). Reading
+  `KANBAN_CARD_WORK_EXECUTE` from a bare `os.environ` made it a **dead switch**:
+  nothing bridges `.env` into `os.environ`, so an operator who opted in exactly
+  as documented still only got the claim-and-report.
 - **Failures are values.** A raising or refusing executor becomes
   `{"ok": False, "error": …}` and is recorded, never re-raised — the message is
   already claimed, and a raise would be retried three times and dead-lettered.
@@ -450,8 +456,10 @@ If you move a card and see no effect on Agent1:
    `KANBAN_SYNC_ENABLED=1` must be set (env wins, repo `.env` fallback), then restart/start Agent1 —
    the poller runs every 5 s. One-shot: `python -m harnessfix.kanban_bridge --process-in`.
    A card that reaches `On-going` but never changes afterwards is the *other* switch: the claim
-   happened, so sync worked, but `KANBAN_CARD_WORK_EXECUTE=1` was not set and the card was only
-   claimed. Check the issue's evidence for a `[work]` line — its absence means no turn ran.
+   happened, so sync worked, but `KANBAN_CARD_WORK_EXECUTE` was not enabled and the card was only
+   claimed. Set it to `1` (process env wins, repo `.env` fallback — same resolver as
+   `KANBAN_SYNC_ENABLED`) and restart Agent1. Check the issue's evidence for a `[work]` line — its
+   absence means no turn ran.
 3. **Is a sync-enabled board active?** `active.json` → `board-<id>.json` must have `"sync": {"agent1": true}`.
 4. **Does the bridge know this card?** A card added directly on the board has neither a mapping
    entry nor an issue location; moves/updates of it are consumed as quiet no-ops (nothing to apply,

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -265,17 +264,18 @@ def install_default_executor_if_enabled() -> bool:
     ``KANBAN_CARD_WORK_EXECUTE`` must be truthy.  Executing a card spends model
     time and edits the workspace, so it is never on by accident — an operator
     turns it on for the session that should take Work requests.
+
+    Both switches are read through ``kanban_bridge.env_flag_enabled``, never a
+    bare ``os.environ``: nothing bridges ``.env`` into ``os.environ``, so an
+    ``os.environ``-only read made the documented ``KANBAN_CARD_WORK_EXECUTE=1``
+    a dead switch — opting in and restarting still only claimed and logged the
+    card.
     """
-    from .kanban_bridge import sync_enabled
+    from .kanban_bridge import env_flag_enabled, sync_enabled
 
     if not sync_enabled():
         return False
-    if os.environ.get("KANBAN_CARD_WORK_EXECUTE", "").strip().lower() not in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    ):
+    if not env_flag_enabled("KANBAN_CARD_WORK_EXECUTE"):
         return False
     register_card_work_executor(default_executor())
     logger.info("Kanban card_work execution enabled for this session")

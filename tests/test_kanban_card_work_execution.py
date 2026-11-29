@@ -41,6 +41,19 @@ def _isolated_executor_registry():
     exec_mod.reset_card_work_executor()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_env_file(tmp_path, monkeypatch):
+    """Point the switch resolver at a non-existent ``.env``.
+
+    The opt-in gate resolves "process env, else the repo ``.env``", so without
+    this a developer whose real ``.env`` sets ``KANBAN_CARD_WORK_EXECUTE=1``
+    would see the "stays off" tests flip to ON — the assertions are about the
+    gate, not about the machine the suite runs on.  Mirrors
+    ``test_kanban_env_flag.py``.
+    """
+    monkeypatch.setattr(kb, "ENV_FILE_PATH", tmp_path / "absent.env")
+
+
 @pytest.fixture()
 def data(tmp_path, monkeypatch):
     root = tmp_path / "data"
