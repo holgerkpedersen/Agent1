@@ -242,6 +242,7 @@ to `queue-kanban-to-agent1\messages.jsonl`.
 | `card_update` | `_apply_card_update` | updates title / appends `[note]` to evidence / replaces suggested_approach and status; saves ledger                                                                                                 | yes (via source_id) |
 | `card_move`   | `_apply_card_move`   | sets issue `status` from `FRAME_TO_STATUS[frame_title]`; an unknown column supplies no status and leaves the record unchanged; stamps `resolved_at` on resolved/wontfix transitions | yes (via source_id) |
 | `card_delete` | `_apply_card_delete` | resolves the issue with disposition `wontfix`, note "Card deleted from Kanban"                                                                                                                      | yes (via source_id) |
+| `card_work`   | `_apply_card_work`   | claims the card (`claim_card_for_work`), sets status `in-progress`, reports it, then **runs the card** through `kanban_work_exec.execute_claimed_card` and appends the run's answer as `[work]` evidence | yes (via source_id) |
 
 ## 10. Boot wiring (who runs the reader)
 
@@ -400,6 +401,34 @@ dropped: kanban→agent1 moved a title with no content. `_apply_card_create` and
 never duplicating a body already present on the record. `kanban sync-descriptions`
 repairs issues created before that fix.
 
+### Why the Work button used to do nothing
+
+`_apply_card_work` claimed the card, set the issue to `in-progress`, reported it
+to the board and returned — its docstring said "Executing the issue is left to
+the caller that checks the claim", but no such caller existed
+(`harnessfix/issues.py:open_issues` had zero call sites outside tests). So the
+Work button consumed the request, moved the card to `On-going`, and no Agent1
+turn ever ran: the board said "in progress" while nothing progressed.
+
+`harnessfix/kanban_work_exec.py` is that caller. After a claim is held,
+`_apply_card_work` calls `execute_claimed_card(issue_id)`, which runs the
+registered executor and appends the outcome to the issue as `[work]` evidence
+(through `issues.update_issue`, so the outbound `issue_update` carries it to the
+board). Two properties are deliberate:
+
+- **Off unless opted in.** Execution needs `KANBAN_SYNC_ENABLED=1` **and**
+  `KANBAN_CARD_WORK_EXECUTE=1`. Syncing bookkeeping and spending model time are
+  different risks, so they are different switches; with the second unset the op
+  stays the old claim-and-report and `run_card_work` returns `None`.
+- **Failures are values.** A raising or refusing executor becomes
+  `{"ok": False, "error": …}` and is recorded, never re-raised — the message is
+  already claimed, and a raise would be retried three times and dead-lettered.
+
+The production executor `agent_turn_worker` runs exactly one turn on the live
+REPL session's agent (`agent._shared_agent`, the same handle the dashboard uses)
+with a prompt built from the card's own title, body and referenced files. With
+no live session it fails closed with an explanation instead of doing nothing.
+
 ## 11. Historical defects this design fixed (why the code looks like this)
 
 | Commit                | Defect it closed                                                                                                                                                                    |
@@ -420,6 +449,9 @@ If you move a card and see no effect on Agent1:
 2. **Is Agent1 running with sync enabled?** The reader only lives inside the agent process.
    `KANBAN_SYNC_ENABLED=1` must be set (env wins, repo `.env` fallback), then restart/start Agent1 —
    the poller runs every 5 s. One-shot: `python -m harnessfix.kanban_bridge --process-in`.
+   A card that reaches `On-going` but never changes afterwards is the *other* switch: the claim
+   happened, so sync worked, but `KANBAN_CARD_WORK_EXECUTE=1` was not set and the card was only
+   claimed. Check the issue's evidence for a `[work]` line — its absence means no turn ran.
 3. **Is a sync-enabled board active?** `active.json` → `board-<id>.json` must have `"sync": {"agent1": true}`.
 4. **Does the bridge know this card?** A card added directly on the board has neither a mapping
    entry nor an issue location; moves/updates of it are consumed as quiet no-ops (nothing to apply,

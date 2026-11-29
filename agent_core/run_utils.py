@@ -30,12 +30,26 @@ def _start_kanban_inbound() -> None:
     Best-effort by contract: the import is lazy (harnessfix is optional for
     some entry points) and every failure is logged rather than raised, because
     an optional integration must never stop the agent from starting.
+
+    Also arms ``card_work`` execution when the operator opted in.  Draining the
+    queue without it meant a Work request was claimed, reported and consumed
+    while no turn ever ran: the poller was live but nothing could execute.
     """
     try:
         from harnessfix.kanban_bridge import start_inbound_processor
     except ImportError as exc:  # pragma: no cover - harnessfix always present
         logger.warning("Kanban sync unavailable (import failed): %s", exc)
         return
+    # Before the poller starts: a message drained in the first poll must
+    # already find an executor, otherwise that Work request is lost.
+    try:
+        from harnessfix.kanban_work_exec import (
+            install_default_executor_if_enabled,
+        )
+
+        install_default_executor_if_enabled()
+    except Exception as exc:  # noqa: BLE001 - sync must not break boot
+        logger.error("Kanban card work executor failed to install: %s", exc)
     try:
         start_inbound_processor()
     except Exception as exc:  # noqa: BLE001 - never crash boot on sync failure

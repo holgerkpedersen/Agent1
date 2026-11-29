@@ -1070,6 +1070,24 @@ def _apply_card_work(payload: dict[str, Any]) -> bool:
         logger.warning("card_work: status report failed for %s: %s", issue_id, exc)
 
     logger.info("card_work accepted for %s: %s", source_id, message)
+
+    # Executing was the missing half.  Claiming alone moved the card to
+    # ``On-going`` and stopped there, so the Work button looked like it worked
+    # while no Agent1 turn ever ran.  ``execute_claimed_card`` runs the
+    # registered executor and records its outcome on the issue; it returns
+    # ``None`` when execution is not configured, which keeps this path a pure
+    # claim-and-report for sessions that never opted in.
+    #
+    # Best-effort and last: the claim is already held and reported, so an
+    # execution failure must not turn a delivered request into a retry.  The
+    # outcome is evidence on the issue, which is what the board shows.
+    try:
+        from . import kanban_work_exec  # lazy: keeps the bridge LLM-free
+
+        kanban_work_exec.execute_claimed_card(issue_id)
+    except Exception as exc:  # noqa: BLE001 - never retry a claimed card
+        logger.warning("card_work: execution failed for %s: %s", issue_id, exc)
+
     return True
 
 

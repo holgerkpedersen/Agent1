@@ -96,13 +96,32 @@ would lose its parent. It is blocked in plan mode.
 
 ## Step 3c — when "Work" does nothing at all
 
-A card only reaches Agent1 through a `card_create` message, which the board
-emits when the card is created **through the API**. A card typed into the board
-JSON, restored from a backup, or made before the sync was switched on has no
-issue behind it: no `kanban:<card_id>` location and no `.card_id_map.json`
-entry. Every later message for it — update, move, delete, **work** — resolves to
-nothing and is consumed as a quiet no-op. The button reports success; nothing
-happens.
+Two different causes. Tell them apart with the issue's evidence.
+
+**Cause 1 — execution is switched off.** The card moves to `On-going` and stops
+there. That means the claim succeeded (so sync works) but nothing ran the work:
+`KANBAN_CARD_WORK_EXECUTE=1` was not set, so the op stayed a claim-and-report.
+The issue evidence has no `[work]` line. Turn it on and restart Agent1:
+
+```
+KANBAN_SYNC_ENABLED=1
+KANBAN_CARD_WORK_EXECUTE=1
+```
+
+When on, one agent turn runs per Work request on the live session's agent and
+its answer is appended as `[work]` evidence on the issue. If the run failed, the
+line says why (`[work] Agent1 could not finish the card: …`) — for example
+"no live agent session is available", which means the queue was drained by a
+process with no session (a scheduled drain), so start Agent1 with sync enabled.
+
+**Cause 2 — the card was never bridged.** A card only reaches Agent1 through a
+`card_create` message, which the board emits when the card is created **through
+the API**. A card typed into the board JSON, restored from a backup, or made
+before the sync was switched on has no issue behind it: no `kanban:<card_id>`
+location and no `.card_id_map.json` entry. Every later message for it — update,
+move, delete, **work** — resolves to nothing and is consumed as a quiet no-op.
+The button reports success; nothing happens and there is no evidence line
+because there is no issue to write it to.
 
 `kanban card <id>` says so: the link resolves to no issue. Do not create the
 issue by hand and do not force a retry — repair the link instead:

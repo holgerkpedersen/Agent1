@@ -723,15 +723,16 @@
     "locations": [
       "kanban:5275aa3f18d24b279ef904b6e78c1bdd"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] Claimed by Agent1 (session continuation). Investigating the Work button path: board -> card_work message -> Agent1 execution.\n[note] Verified the Work path end-to-end. Queue half EXISTS: Kanban POST /api/cards/<id>/work (src/agent1/routes_cards.py:254-303) enqueues op=card_work, gated on the board's ready flag + sync switch; Agent1 harnessfix/kanban_bridge.py:_apply_card_work (:1021) consumes it, claims the card and reports status in-progress. Execution half is MISSING: _apply_card_work only claims + reports ('Executing the issue is left to the caller that checks the claim') and no such caller exists in the repo (harnessfix/issues.py:open_issues has zero call sites). Net effect: the button queues, the card moves to On-going, but no Agent1 turn ever runs. Second blocker observed on this card: board flag ready=false, so work_card answers 409 'tick Ready on the card first' before any message is queued.\n[note] Implemented the missing execution half. New harnessfix/kanban_work_exec.py: registry seam run_card_work() + execute_claimed_card(), called by kanban_bridge._apply_card_work AFTER the claim is held and reported (lazy import keeps the bridge LLM-free); outcome appended to the issue as [work] evidence via issues.update_issue, so the outbound issue_update carries it to the card. Production executor agent_turn_worker runs exactly ONE turn on the live REPL agent (agent._shared_agent, published by interactive.publish_shared_agent - same handle chat_api.py:648 uses) with a prompt built from the card title/body/referenced files; turn outcome read from _last_turn_answer/_last_turn_error (agent_core/turn_loop.py:758), cleared before the turn exactly as chat_api.py:457 does. Gated: needs KANBAN_SYNC_ENABLED=1 AND the new KANBAN_CARD_WORK_EXECUTE=1 (syncing bookkeeping and spending model time are different risks); with it unset the op stays claim-and-report and run_card_work returns None. Failures are values, never raises - a raise would be retried 3x and dead-lettered. Wired in agent_core/run_utils.py:_start_kanban_inbound BEFORE start_inbound_processor so a message drained in the first poll already finds an executor. TEST EVIDENCE: tests/test_kanban_card_work_execution.py (18 tests) covers executor registered/outcome recorded/failure+refusal recorded as values/untracked card never executes/foreign claim refused/no-executor keeps claim-only path/both gates fail closed/opted-in boot end-to-end/shared-agent lookup; 139 passed across the 7 affected suites incl. test_chat_dashboard, test_dashboard_bridge, test_agent_main_dispatch, test_agent_module_surface, test_vendored_skills; --testmon lane 29 passed; ruff clean on all changed modules. Docs updated (docs/INTEGRATION_KANBAN_AGENT1.md handler table + new section, skills/kanban-card-work/SKILL.md Step 3c now separates switched-off execution from never-bridged). REMAINING OPERATOR STEP: execution is opt-in, so set KANBAN_CARD_WORK_EXECUTE=1 (see .env.example) and restart Agent1, otherwise Work still only claims and moves the card to On-going. Also the board flag must be ticked Ready or work_card answers 409 before queueing.",
     "suggested_approach": "We need a Work button to be able to send the Kanban Card to the Agent1 to be executed by Agent1.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
-    "parent_card_id": "5275aa3f18d24b279ef904b6e78c1bdd"
+    "resolved_at": "2026-11-29T14:18:54+00:00",
+    "parent_card_id": "5275aa3f18d24b279ef904b6e78c1bdd",
+    "updated_at": "2026-11-29T14:18:54+00:00"
   },
   {
     "id": "iss-general-kanban_c70a5f488f364ed5ba8c722f0f113844",
