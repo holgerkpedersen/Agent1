@@ -194,6 +194,61 @@ def _run_shell_policy_violation(cmd: str) -> str | None:
     return find_run_shell_pattern(cmd)
 
 
+def _workspace_grant_file(agent: "Agent") -> str:
+    """Path of the session's workspace-grant file (``""`` when unknowable).
+
+    One owner for the location: :func:`agent_core.workspace_grant.
+    grant_file_for`, which the REPL command uses too, so a grant written by the
+    human is always the file the run tool reads.
+    """
+    from agent_core import workspace_grant
+
+    return workspace_grant.grant_file_for(agent)
+
+
+def _workspace_scope_refusal(agent: "Agent", cmd: str) -> str | None:
+    """Refuse *cmd* when it reaches a workspace the user has not granted.
+
+    Strict mode's binary gate (:func:`_run_shell_policy_violation`) controls
+    which PROGRAM may run; this controls which WORKSPACE it acts on.  Without
+    it ``python -m pytest C:\\Dev\\Kanban\\tests`` walked into another
+    repository with an allow-listed binary (Kanban card 879f7d80), and there
+    was no sanctioned way to do it deliberately either — ``cd <other repo>``
+    is refused for being a non-allow-listed binary, with no mention of the
+    actual cause.
+
+    Returns ``None`` when the command stays inside the working root, the
+    session's state directory, a granted workspace, or a system location
+    (temp/interpreter/OS).  Otherwise returns the refusal TEXT, which names the
+    exact ``workspace grant`` command the USER has to type: the model cannot
+    grant itself a workspace because no tool exposes REPL commands.
+    """
+    try:
+        from agent_core import workspace_grant
+
+        root = _effective_ws_dir(agent)
+        grant_file = _workspace_grant_file(agent)
+        granted = workspace_grant.granted_paths(grant_file) if grant_file else []
+        state_dir = os.path.dirname(grant_file) if grant_file else ""
+        violation = workspace_grant.find_scope_violation(
+            cmd,
+            allowed_roots=[root, *granted],
+            base_dir=root,
+            exempt_paths=workspace_grant.default_exempt_paths(state_dir),
+        )
+        if violation is None:
+            return None
+        _run_policy_logger().warning(
+            "run blocked (workspace scope): %s | %s", violation.token, cmd
+        )
+        return workspace_grant.refusal_message(violation, root, grant_file)
+    except Exception:
+        # Fail OPEN here, unlike the binary gate: a crash in the scope check
+        # must not cost the user a turn while the binary gate still holds.
+        logger.warning("Workspace scope check failed for: %s", cmd, exc_info=True)
+        return None
+
+
 def _run_shell_command(cmd: str) -> list[str]:
     # The run tool's shell selector: argv that executes *cmd* in the shell the
     # system prompt advertises (see agent_core/shell_utils.run_shell_command).
@@ -1187,6 +1242,17 @@ async def _nlp_run(agent: "Agent", args: dict[str, Any]) -> str:
                 "run blocked (strict): %s | %s", violation, cmd_to_run
             )
             return RUN_SANDBOX_REFUSAL.format(reason=violation)
+        # The binary gate above says WHICH PROGRAM may run; it says nothing
+        # about WHICH WORKSPACE the program acts on, so an allow-listed
+        # `python -m pytest C:\Dev\Kanban\tests` reached another repository
+        # unchallenged (Kanban card 879f7d80).  Strict mode now also keeps the
+        # workspace explicit: a command that names a location outside the
+        # working root is refused until the USER grants that workspace for
+        # this session (`workspace grant <path>`).  Only a human can grant:
+        # no tool exposes REPL commands, so the model cannot approve itself.
+        scope_refusal = _workspace_scope_refusal(agent, cmd_to_run)
+        if scope_refusal:
+            return scope_refusal
     else:
         # run executing OUTSIDE the sandbox (AGENT_RUN_SANDBOX=dev)
         _run_policy_logger().warning(

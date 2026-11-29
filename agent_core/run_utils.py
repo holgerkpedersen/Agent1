@@ -425,6 +425,12 @@ WORKSPACE_MARKER = "\n\nWORKSPACE"
 #: deliberately empty.
 WORKSPACE_IDENTITY_MARKER = "\n\nWORKSPACE IDENTITY"
 
+#: Marker for the workspace-GRANTS block: the workspaces the user has allowed
+#: for this session in strict mode (see :mod:`agent_core.workspace_grant`).
+#: Without it the model re-asks for a grant the user already gave, because the
+#: grant lives on disk and nowhere in the prompt.
+WORKSPACE_GRANTS_MARKER = "\n\nWORKSPACE GRANTS"
+
 #: Hard cap on the rendered workspace block (system-prompt budget).  The block
 #: is a few fixed lines; the cap only guards a pathological path length.
 MAX_WORKSPACE_BLOCK_CHARS = 900
@@ -468,6 +474,8 @@ def strip_dynamic_system_blocks(text: str) -> str:
         # Alias of the root in force + foreign-workspace warning.  Must be cut
         # BEFORE WORKSPACE_MARKER, which it precedes in the prompt.
         WORKSPACE_IDENTITY_MARKER,
+        # Workspaces the user allowed for this session (strict mode).
+        WORKSPACE_GRANTS_MARKER,
         # Absolute working root told to the model (single source: here).
         WORKSPACE_MARKER,
         # Per-turn language reminder (single source: agent_core.language).

@@ -379,6 +379,26 @@ into `implement <tasks> <analysis> <plan> <entities> --workspace . --modify`
    `AGENT_PYTEST_REPEAT_GUARD=off`. Never weaken this into "skip tests when a
    file was not saved" — it keys on the tree, not on a feeling.
 
+12. **Strict mode also fixes the WORKSPACE, not just the binary (2026-11-17).**
+   `AGENT_RUN_SANDBOX=strict` allow-lists the program a shell segment starts
+   with, so an allow-listed binary aimed at another repo (`python -m pytest
+   C:\Dev\Kanban\tests`) ran unchallenged while a harmless `cd <other repo>`
+   was refused with a message about binaries that never named the real
+   problem. `agent_core/workspace_grant.py` adds the missing half: the `run`
+   tool now refuses a command whose path tokens reach outside the working root,
+   and the refusal carries the exact human command to fix it
+   (`workspace grant <path>`). Two rules must not be weakened: (a) grants are
+   written ONLY by the `workspace grant` REPL command — no tool exposes REPL
+   commands, so the model can never widen its own scope; (b) a missing/corrupt
+   grant file fails CLOSED to "no grants", while an internal error inside the
+   check fails OPEN, so a bug can never wedge `run`. System roots
+   (`SYSTEMROOT`, `ProgramFiles`, `APPDATA`, …), the temp dir and site-packages
+   are exempt, and prefix matching uses a path separator so `C:\Dev\Agent1`
+   never "contains" `C:\Dev\Agent1x`. Grants live in
+   `.sessions/<id>/workspace_grants.json`, so they die with the session
+   ("for the current session"). Regression tests:
+   `tests/test_workspace_grant.py` (28).
+
 ## Verification commands
 
 - **pytest exit noise from a wedged `pytest-current` link (2026-11-12, SOLVED)**:

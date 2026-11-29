@@ -40,6 +40,7 @@ from agent_core.run_utils import (
     MAX_KG_BLOCK_LINES,
     MAX_KG_ENTRY_CHARS,
     MAX_WORKSPACE_BLOCK_CHARS,
+    WORKSPACE_GRANTS_MARKER,
     WORKSPACE_IDENTITY_MARKER,
     WORKSPACE_MARKER,
 )
@@ -439,6 +440,44 @@ def _workspace_identity_block(agent: "Agent", query: str | None = None) -> str:
         return ("\n".join(lines) + "\n")[:MAX_WORKSPACE_BLOCK_CHARS]
     except Exception:
         logger.exception("Workspace identity block unavailable:\n")
+        return ""
+
+
+def _workspace_grants_block(agent: "Agent") -> str:
+    """The workspaces the user has GRANTED for this session, in the prompt.
+
+    Strict mode refuses any ``run`` command that reaches outside the working
+    root, and the refusal carries the ``workspace grant <path>`` command the
+    user has to type (Kanban card 879f7d80).  The grant itself then lives on
+    disk — so without this block the model asks again for access the user has
+    already given, and the human has no way to tell whether the earlier grant
+    actually took effect.
+
+    Emitted ONLY when a grant exists, so the ordinary prompt stays
+    byte-identical.  Rebuilt every turn and cut at
+    :data:`agent_core.run_utils.WORKSPACE_GRANTS_MARKER` by the dynamic block
+    stripper, so granting twice replaces the line instead of appending a
+    second one.  Never raises: a broken grant file must not cost a turn.
+    """
+    try:
+        from agent_core import workspace_grant as wg
+
+        grant_file = wg.grant_file_for(agent)
+        if not grant_file:
+            return ""
+        lines = wg.summary_lines(grant_file)
+        if not lines:
+            return ""
+        body = [
+            WORKSPACE_GRANTS_MARKER,
+            *lines,
+            "Commands may act inside these roots without asking again. Do NOT "
+            "re-request these; ask only when a NEW root is needed, and name the "
+            "exact `workspace grant <path>` the user should run.",
+        ]
+        return ("\n".join(body) + "\n")[:MAX_WORKSPACE_BLOCK_CHARS]
+    except Exception:
+        logger.exception("Workspace grants block unavailable:\n")
         return ""
 
 

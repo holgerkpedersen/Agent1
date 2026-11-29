@@ -7226,5 +7226,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "346",
+    "date": "2026-11-29T11:49:41+00:00",
+    "title": "Change agent_core/workspace_grant.py",
+    "context": "Written C:\\Dev\\Agent1\\agent_core\\workspace_grant.py (14725 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified agent_core/workspace_grant.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/workspace_grant.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "347",
+    "date": "2026-11-29T11:55:24+00:00",
+    "title": "Change tests/test_workspace_grant.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_workspace_grant.py (11782 bytes) [verify] py_compile ✓ [verify] ruff style 7 (advisory - do not edit again just for formatting): test_workspace_grant.py:156: E501 Line",
+    "decision": "write modified tests/test_workspace_grant.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_workspace_grant.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

@@ -850,15 +850,16 @@
     "locations": [
       "kanban:879f7d80ab634a2d9214c85efd807820"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] strict-mode workspace grants implemented + tested\n[note] strict mode now fixes the workspace, not just the binary: run-tool refusal + workspace grant/grants/revoke REPL commands, prompt block, 28 regression tests",
     "suggested_approach": "When running in strict mode, there's a need to be able to set the workspace clearly. So work can be done in other workspaces than the Agent1.\n\nThe LLM should be instructed to ask the user, to allow changes to the workspace, for the current session.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
-    "parent_card_id": "879f7d80ab634a2d9214c85efd807820"
+    "resolved_at": "2026-11-29T12:27:20+00:00",
+    "parent_card_id": "879f7d80ab634a2d9214c85efd807820",
+    "updated_at": "2026-11-29T12:27:07+00:00"
   },
   {
     "id": "iss-general-kanban_d7e09002e0324473a7e5e95a09299ed6",

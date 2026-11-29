@@ -59,7 +59,37 @@ session remembers its own model and provider in its `session.json`; `default`
 keeps the historical global `model.json` / `.env` behavior. `clear` only clears
 the active session. The `session` command is read-only in plan mode except for
 `list`, `current`, `info` and `peers`. A session holds an exclusive lock, so
-the same session cannot be opened by two processes at once. The agent uses **native tool calling** — it receives schemas for `search`, `read`, `list_files`, `write`, `edit`, `run`, `git`, `diff`, `tests`, `fix`, and `analyze`, and must call a tool to act:
+the same session cannot be opened by two processes at once.
+
+### Session-scoped workspace grants (strict mode)
+
+Under `AGENT_RUN_SANDBOX=strict` every shell segment must start with an
+allow-listed binary. That governs *which program* runs, and it used to say
+nothing about *where* it runs — so `python -m pytest C:\Dev\Kanban\tests` was
+accepted while `cd C:\Dev\Kanban` was refused with a message about binaries
+that never named the real problem. Strict mode now also checks the workspace:
+
+```
+> run python -m pytest C:\Dev\Kanban\tests
+  [refused] that command reaches outside the working root (C:\Dev\Agent1).
+            To allow it for the current session, run:
+              workspace grant C:\Dev\Kanban
+
+> workspace grant C:\Dev\Kanban     # the human types this, once
+> workspace grants                  # what is in force right now
+> workspace revoke C:\Dev\Kanban    # withdraw it again
+```
+
+The grant list is stored in `.sessions/<id>/workspace_grants.json`, so a grant
+dies with the session that made it — never with the process, never with the
+repository. Only the `workspace` command writes it: no tool exposes REPL
+commands, so nothing the model emits can widen its own scope, and every refusal
+carries the exact command to run. The prompt lists the grants in force, so the
+model asks once instead of on every call. If the grant file is missing or
+corrupt, the check fails **closed** to "no grants"; a broken internal path in
+the check itself fails **open** so a bug cannot wedge the `run` tool.
+
+The agent uses **native tool calling** — it receives schemas for `search`, `read`, `list_files`, `write`, `edit`, `run`, `git`, `diff`, `tests`, `fix`, and `analyze`, and must call a tool to act:
 
 ```
 > Make a brainstorm on this repo

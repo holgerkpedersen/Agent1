@@ -306,6 +306,7 @@ from agent_core.prompts.context_blocks import (
     _habits_block,
     _knowledge_graph_block,
     _workspace_identity_block,
+    _workspace_grants_block,
     _workspace_block,
     _file_history_block,
     _semantic_memory_block,
@@ -1248,6 +1249,7 @@ class AgentCore:
             + self._habits_block()
             + self._knowledge_graph_block()
             + self._workspace_identity_block(query)
+            + self._workspace_grants_block()
             + self._workspace_block()
             + self._semantic_memory_block(query)
             + self._file_history_block(query)
@@ -1734,6 +1736,10 @@ class AgentCore:
     def _workspace_identity_block(self, query: str | None = None) -> str:
         """Alias of the root in force + a foreign-workspace warning."""
         return _workspace_identity_block(self, query)
+
+    def _workspace_grants_block(self) -> str:
+        """Workspaces the user granted for this session (empty when none)."""
+        return _workspace_grants_block(self)
 
     def _file_history_block(self, query: str | None = None) -> str:
         return _file_history_block(self, query)
