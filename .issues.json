@@ -778,15 +778,16 @@
     "locations": [
       "kanban:27f53a871fa04e2fa8611c3e9103d4c1"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] picking this up: ready-flag exists, adding the read-only lock + un-Ready guard\n[note] Ready read-only lock shipped in Kanban ff7432c: routes refuse content/title/tags/system/status/parent/column changes plus delete and move with 409 while Ready; unchanged save and Work still allowed; integrated cards pinned on; tree-view editor wired. 434 Kanban tests, 17 Agent1 bridge tests pass.",
     "suggested_approach": "We need a new property for Ready status of the card.\n\n- Not ready\n- Ready\n\nThe user should be able to build the description, and the card should not be considered ready for integration, before this is set to Ready. It should not be possible to set it to Not ready, when the card is integrated. The card should be Read-only when it's set to Ready.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
-    "parent_card_id": "27f53a871fa04e2fa8611c3e9103d4c1"
+    "resolved_at": "2026-11-29T15:21:50+00:00",
+    "parent_card_id": "27f53a871fa04e2fa8611c3e9103d4c1",
+    "updated_at": "2026-11-29T14:55:41+00:00"
   },
   {
     "id": "iss-general-kanban_74c4a7208d6b4b4cba6bb7d489812c59",
