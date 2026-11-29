@@ -108,6 +108,9 @@ Type `quit` or `exit` to leave.
 | `workspace alias` | List every `name -> root` alias, marking the current root |
 | `workspace alias <name> <path>` | Name a root, so a request saying that name resolves to it |
 | `workspace alias rm <name>` | Forget one alias |
+| `workspace grant <path>` | Allow strict-mode `run` to reach that path, for this session only |
+| `workspace grants` | List the grants in force for the current session |
+| `workspace revoke <path>` | Withdraw one grant |
 | `clear` | View and clear memory — includes a `Knowledge graph: N entries` line |
 
 Run `help` inside the REPL for the full list.
