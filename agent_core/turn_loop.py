@@ -354,7 +354,11 @@ async def _run_chained_tool_loop(
             # typed while the run is in flight reaches the model at the next
             # safe checkpoint.  ``drain`` clears the queue, so it is passed as
             # a bound method (never called during construction).
-            _steer = agent.steering_queue()
+            # Resolved with getattr: an agent-like object without the accessor
+            # (test doubles, minimal harnesses) runs unsteered instead of
+            # raising AttributeError mid-turn.
+            _steer_fn = getattr(agent, "steering_queue", None)
+            _steer = _steer_fn() if callable(_steer_fn) else None
             loop = mod.ToolLoopRunner(
                 max_iterations=150,
                 display_mode=display_mode,

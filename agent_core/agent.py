@@ -581,6 +581,7 @@ class AgentCore:
         if _session_provider:
             _client_kwargs["provider_override"] = _session_provider
         self.llm = _agent_mod().LLMClient(**_client_kwargs)
+        self._wire_runtime_surfaces()
 
     def steering_queue(self) -> Any:
         """Return this agent's mid-run steering inbox, creating it on first use.
@@ -598,6 +599,15 @@ class AgentCore:
             except Exception:  # pragma: no cover - fail-open
                 return None
         return self._steering_queue
+
+    def _wire_runtime_surfaces(self) -> None:
+        """Build the transport seam and the file/tool surfaces.
+
+        Runs at the END of ``__init__``.  It used to sit inline right after
+        :meth:`steering_queue`, where a ``return`` in that method made it
+        unreachable - every Agent then booted without ``fs``, ``searcher`` or
+        ``dispatcher`` and each use site had to bootstrap them as a fallback.
+        """
         try:
             _seamed = self.build_transport(self.llm)
             if _seamed is not self.llm._provider:

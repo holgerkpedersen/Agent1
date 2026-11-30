@@ -78,6 +78,14 @@
       padding: 8px; font-family: inherit; font-size: .85rem; width: 100%;
       min-height: 76px; resize: vertical;
     }
+    /* Mid-run steering row: same field styling as the composer, one line. */
+    .steering-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    #steeringNote { margin-top: 6px; }
+    .steering-row input {
+      flex: 1; background: var(--chat-bg); color: var(--chat-text);
+      border: 1px solid var(--chat-border); border-radius: 8px;
+      padding: 7px 8px; font-family: inherit; font-size: .85rem;
+    }
     .msg { margin-bottom: 12px; }
     .msg .who {
       display: block; color: var(--chat-muted); font-size: .72rem;
@@ -475,6 +483,17 @@
       <button class="secondary shortcuts-btn" id="shortcutsBtn" title="Keyboard shortcuts (Ctrl+/)">?</button>
       <span class="model-tag" id="modelBadge" role="button" tabindex="0" title="Click to change model">model: unknown</span>
     </div>
+    <!-- Mid-run steering. A turn already in flight cannot take a new message,
+         but its tool loop drains this inbox at safe checkpoints, so guidance
+         lands before the model's next decision. Empty while idle (the page
+         polls /api/steering only during a run). -->
+    <div class="steering-row" id="steeringRow" hidden>
+      <input id="steeringInput" type="text" autocomplete="off" spellcheck="false"
+        placeholder="Steer this run (reaches the agent at its next checkpoint)"
+        aria-label="Steer the running turn">
+      <button class="secondary" id="steeringBtn" title="Send guidance to the turn in flight">Steer</button>
+    </div>
+    <div class="hint" id="steeringNote" role="status" aria-live="polite"></div>
   </div>
 </div>
 
@@ -507,6 +526,7 @@ const api = {
   commands: "/api/chat/commands",
   models: "/api/chat/models",
   selectModel: "/api/chat/models/select",
+  steering: "/api/steering",
 };
 
 /* ---- theme ------------------------------------------------------------- */
@@ -907,10 +927,94 @@ function setBusy(busy) {
   // nothing is worse than no button.
   const stop = $("stopBtn");
   if (stop) stop.hidden = !busy;
+  // Steering is for a run in flight: show the row while busy, and poll the
+  // queue so the user sees guidance they (or another tab) already queued.
+  const steer = $("steeringRow");
+  if (steer) steer.hidden = !busy;
+  if (busy) {
+    startSteeringPoll();
+  } else {
+    stopSteeringPoll();
+    setSteeringNote("");
+    const input = $("steeringInput");
+    if (input) input.value = "";
+  }
   // Screen readers get the busy state from the container, which is the same
   // information sighted users read from the disabled button.
   const messages = $("messages");
   if (messages) messages.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
+/* ---- steering a run in flight ----------------------------------------- */
+//
+// The chat send path takes a lock, so a message sent mid-run cannot start a
+// second turn. The tool loop drains an inbox at safe checkpoints instead, and
+// POST /api/steering writes into it. This row is the browser half of that:
+// send guidance, and poll GET /api/steering to show what is still waiting.
+
+let steeringTimer = null;
+
+function setSteeringNote(message) {
+  const note = $("steeringNote");
+  if (note) note.textContent = message || "";
+}
+
+//: One poll of the pending queue. The route may be absent on an older backend,
+//  so a missing route must not spam the note every few seconds.
+async function pollSteering() {
+  let data = null;
+  try {
+    const resp = await fetch(api.steering, {method: "GET"});
+    if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+      stopSteeringPoll();
+      return;
+    }
+    data = await resp.json();
+  } catch (e) {
+    return;  // transient network error: keep polling, say nothing
+  }
+  // The endpoint reports the queue depth as "pending".
+  const n = (data && typeof data.pending === "number") ? data.pending : 0;
+  setSteeringNote(n > 0 ? (n + " steering message(s) queued for this run") : "");
+}
+
+function startSteeringPoll() {
+  if (steeringTimer) return;
+  pollSteering();
+  steeringTimer = setInterval(pollSteering, 3000);
+}
+
+function stopSteeringPoll() {
+  if (steeringTimer) clearInterval(steeringTimer);
+  steeringTimer = null;
+}
+
+//: Queue one steering message. Empty text is a no-op, not an error.
+async function sendSteering() {
+  const input = $("steeringInput");
+  const text = input ? input.value.trim() : "";
+  if (!text) return;
+  const btn = $("steeringBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postJSON(api.steering, {text: text});
+    if (res.ok === false) {
+      // The server says why: no live agent, empty text, full queue.
+      setSteeringNote(res.reason || res.error || "the server refused this steering message");
+    } else {
+      input.value = "";
+      // The poll overwrites the note with the queue count, so it must not run
+      // right now: report what the send itself did.
+      const n = (typeof res.pending === "number") ? res.pending : 0;
+      setSteeringNote(n > 0
+        ? ("steering queued - " + n + " waiting for the agent's next checkpoint")
+        : "steering sent - the agent already took it");
+    }
+  } catch (e) {
+    setSteeringNote("could not queue steering: " + e.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* ---- abandoning a turn ------------------------------------------------- */
@@ -1734,6 +1838,15 @@ async function loadHistory() {
 $("sendBtn").addEventListener("click", send);
 $("resetBtn").addEventListener("click", reset);
 $("stopBtn").addEventListener("click", stopPendingTurn);
+$("steeringBtn").addEventListener("click", sendSteering);
+$("steeringInput").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    sendSteering();
+  } else if (ev.key === "Escape") {
+    ev.target.value = "";
+  }
+});
 $("jumpLatest").addEventListener("click", () => scrollToLatest(true));
 const thinkingBtn = $("thinkingBtn");
 if (thinkingBtn) {

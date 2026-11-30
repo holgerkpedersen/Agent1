@@ -12,12 +12,19 @@ Covers the three layers of the feature:
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
+from contextlib import contextmanager
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from typing import Any
 
 import pytest
 
 from agent_core.agent import Agent
 from agent_core.llm.tool_loop import ToolLoopRunner
+from agent_core.monitoring.dashboard_api import DashboardAPIHandler
 from agent_core.steering import SteeringQueue
 
 
@@ -165,3 +172,197 @@ def test_loop_without_queue_is_unchanged() -> None:
     # No queue: nothing is injected — every LLM call sees only the request.
     for snapshot in snapshots:
         assert len(_user_texts(snapshot)) == 1
+
+
+# ── dashboard surface: POST /api/steering is the input half ───────────────
+
+
+class _StubService:
+    """Chat service stub exposing the same agent resolver the real one has."""
+
+    def __init__(self, agent: Any) -> None:
+        self._agent = agent
+
+    def _resolve_agent(self) -> Any:
+        return self._agent
+
+
+@contextmanager
+def _stubbed_chat_service(agent: Any):
+    """Install a chat service on the handler class, restoring it afterwards.
+
+    ``_chat`` is assigned on ``DashboardAPIHandler`` itself: the handler reads
+    it through :meth:`DashboardAPIHandler._chat_service`, which looks the
+    attribute up on the class that DEFINES it - an assignment on a subclass
+    would be invisible there.  The restore matters: pytest runs tests in one
+    process, and a leaked stub would hand a dead agent to unrelated tests.
+    """
+    original = DashboardAPIHandler._chat
+    DashboardAPIHandler._chat = _StubService(agent)
+    try:
+        yield
+    finally:
+        DashboardAPIHandler._chat = original
+
+
+def _quiet_handler_class() -> type:
+    class Handler(DashboardAPIHandler):
+        def log_message(self, *args: Any) -> None:  # keep test output quiet
+            pass
+
+    return Handler
+
+
+def _post_steering(handler_cls, body: dict, origin: str | None = "http://localhost"):
+    httpd = ThreadingHTTPServer(("localhost", 0), handler_cls)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://localhost:{httpd.server_address[1]}/api/steering"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            **({"Origin": origin} if origin else {}),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            status, payload = resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        status, payload = exc.code, {}
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    return status, payload
+
+
+def test_dashboard_post_steering_enqueues_for_the_running_agent() -> None:
+    """POST /api/steering must land in the live agent's inbox, which is what
+    the running tool loop drains — without this the queue has no input."""
+
+    class FakeAgent:
+        def __init__(self) -> None:
+            self._queue = SteeringQueue()
+
+        def steering_queue(self) -> SteeringQueue:
+            return self._queue
+
+    agent = FakeAgent()
+    with _stubbed_chat_service(agent):
+        status, payload = _post_steering(
+            _quiet_handler_class(), {"text": "use the fast path"}
+        )
+    assert status == 200
+    assert payload["ok"] is True
+    assert payload["pending"] == 1
+    # The running loop drains exactly what the page posted.
+    assert agent._queue.drain() == ["use the fast path"]
+
+
+def test_dashboard_post_steering_rejects_cross_origin() -> None:
+    """Steering injects text into a live run, so it gets the same CSRF guard
+    as every other POST on the dashboard."""
+
+    class FakeAgent:
+        def steering_queue(self) -> SteeringQueue:
+            return SteeringQueue()
+
+    status, _payload = _post_steering(
+        _quiet_handler_class(),
+        {"text": "injected"},
+        origin="https://evil.example.com",
+    )
+    assert status == 403
+
+
+def test_dashboard_post_steering_without_chat_is_a_clean_error() -> None:
+    """A metrics-only dashboard has no live agent: answer JSON, never 500."""
+
+    class Handler(DashboardAPIHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    Handler._chat = None
+    status, payload = _post_steering(Handler, {"text": "injected"})
+    assert status == 200
+    assert payload["ok"] is False
+    assert "not configured" in payload["error"]
+
+
+def test_dashboard_post_steering_blank_text_is_not_queued() -> None:
+    """Blank text must not occupy queue space (push() rejects it)."""
+
+    class FakeAgent:
+        def __init__(self) -> None:
+            self._queue = SteeringQueue()
+
+        def steering_queue(self) -> SteeringQueue:
+            return self._queue
+
+    agent = FakeAgent()
+    with _stubbed_chat_service(agent):
+        status, payload = _post_steering(
+            _quiet_handler_class(), {"text": "   "}
+        )
+    assert status == 200
+    assert payload["ok"] is False
+    assert payload["pending"] == 0
+
+
+def _get_steering(handler_cls, query: str = "") -> tuple[int, dict]:
+    """GET /api/steering[?query] against a handler with the stubbed chat."""
+    httpd = ThreadingHTTPServer(("localhost", 0), handler_cls)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://localhost:{httpd.server_address[1]}/api/steering{query}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            status, payload = resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        status, payload = exc.code, {}
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    return status, payload
+
+
+def test_dashboard_get_steering_polls_pending_count() -> None:
+    """GET counts what is waiting so a page can show '1 message queued'."""
+
+    class FakeAgent:
+        def __init__(self) -> None:
+            self._queue = SteeringQueue()
+
+        def steering_queue(self) -> SteeringQueue:
+            return self._queue
+
+    agent = FakeAgent()
+    agent._queue.push("hold on")
+    with _stubbed_chat_service(agent):
+        status, payload = _get_steering(_quiet_handler_class())
+    assert status == 200
+    assert payload["pending"] == 1
+    # A plain poll must NOT consume: the running loop drains, not the page.
+    assert agent._queue.pending() == 1
+
+
+def test_dashboard_get_steering_drain_returns_messages_once() -> None:
+    """?drain=1 hands the messages over and empties the queue."""
+
+    class FakeAgent:
+        def __init__(self) -> None:
+            self._queue = SteeringQueue()
+
+        def steering_queue(self) -> SteeringQueue:
+            return self._queue
+
+    agent = FakeAgent()
+    agent._queue.push("first")
+    agent._queue.push("second")
+    with _stubbed_chat_service(agent):
+        status, payload = _get_steering(_quiet_handler_class(), "?drain=1")
+    assert status == 200
+    assert payload["messages"] == ["first", "second"]
+    assert payload["pending"] == 0

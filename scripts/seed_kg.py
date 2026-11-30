@@ -192,9 +192,9 @@ SEED: dict[str, dict[str, Any]] = {
     },
     "files": {
         "agent_core/agent.py": (
-            "AgentCore (~462): state stores (~520: _knowledge_graph, "
-            "_working_memory), tool-call execution, chat_nlp (~1336); "
-            "Agent = AgentCore (~1837)."
+            "AgentCore (~464): state stores (~522: _knowledge_graph, "
+            "_working_memory), tool-call execution, chat_nlp (~1372); "
+            "Agent = AgentCore (~1881)."
         ),
         "agent_core/decision_collector.py": (
             "DecisionCollector.collect_turn_decisions re-reads a turn's "
@@ -255,7 +255,7 @@ SEED: dict[str, dict[str, Any]] = {
             "knowledge_graph_entries and stale_files."
         ),
         "ToolLoopRunner.run": (
-            "tool_loop.py (~949; class ~813): drives messages through "
+            "tool_loop.py (~978; class ~819): drives messages through "
             "llm_chat_fn/execute_tool_fn until answer or budget."
         ),
         "_run_chained_tool_loop": (

@@ -94,6 +94,9 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     # - cross-origin POSTs are rejected (CSRF guard) before any work.
 
     _MCP_POST_PATHS = ("/api/mcp/connect", "/api/mcp/disconnect", "/api/mcp/call")
+    #: Mid-run steering.  A POST here only ENQUEUES text for the running turn
+    #: (see agent_core.steering) - it never runs a tool by itself.
+    _STEERING_POST_PATHS = ("/api/steering",)
     #: Alternate-chat endpoints.  The service behind them runs the REPL's own
     #: turn pipeline, so a message CAN execute tools — see chat_api.
     _CHAT_POST_PATHS = (
@@ -163,6 +166,9 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in self._CHAT_POST_PATHS:
             self._chat_post(path)
+            return
+        if path in self._STEERING_POST_PATHS:
+            self._steering_post(path)
             return
         if path not in self._MCP_POST_PATHS:
             self.send_error(404, "Not found")
@@ -409,6 +415,63 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     #: assumed dead even if it left ``running=true`` (e.g. it was killed).
     _AUTONOMOUS_STALE_SECONDS = 180
 
+    def _steering_post(self, path: str) -> None:
+        """Enqueue mid-run steering text for the live agent's running turn.
+
+        This is the INPUT half of steering: the tool loop drains the queue at
+        safe checkpoints, so text posted here reaches the model before its next
+        decision.  A POST writes NOTHING except the in-memory queue - it runs
+        no tool and starts no turn (that is /api/chat/send), which keeps this
+        endpoint safe to call while a run is in flight.
+
+        Guarded like every other POST: loopback Origin/Host only, bounded body.
+        """
+        if not self._post_guard_ok("steering"):
+            return
+        payload = self._read_json_body()
+        if payload is None:
+            return
+        text = str(payload.get("text", ""))
+        service = self._chat_service()
+        if service is None:
+            # Metrics-only dashboard (no chat wired): say so instead of 500.
+            self._send_json({
+                "ok": False,
+                "error": "chat not configured on this dashboard",
+            })
+            return
+        agent = None
+        resolver = getattr(service, "_resolve_agent", None)
+        if callable(resolver):
+            try:
+                agent = resolver()
+            except Exception:  # a dead backend must not 500 the caller
+                agent = None
+        queue = getattr(agent, "steering_queue", None) if agent else None
+        if not callable(queue):
+            # No live agent to steer: a metrics-only dashboard (no chat), a
+            # service that cannot resolve an agent, or an agent-like object
+            # without the accessor.  Name both causes so the caller is never
+            # told "run Agent1" when the real problem is the wiring.
+            self._send_json({
+                "ok": False,
+                "error": "no live agent session - steering needs a running "
+                         "Agent1 (chat not configured on this dashboard?)",
+            })
+            return
+        inbox = queue()
+        if inbox is None:  # pragma: no cover - fail-open in steering_queue
+            self._send_json({"ok": False, "error": "steering unavailable"})
+            return
+        accepted = inbox.push(text)
+        self._send_json({
+            "ok": accepted,
+            "pending": inbox.pending(),
+            "dropped": inbox.dropped_count,
+            "reason": ("" if accepted else
+                       "empty text, or the steering queue is full"),
+        })
+
     def _steering_state(self, params: Dict[str, list]) -> Dict[str, Any]:
         """Report (and optionally drain) the live agent's steering inbox.
 
@@ -425,15 +488,20 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
                 agent = resolver()
             except Exception:  # a dead backend must not 500 a poll
                 agent = None
-        queue = getattr(agent, "_steering_queue", None) if agent else None
-        if queue is None:
+        # The PUBLIC accessor (a method), not the private attribute: AgentCore
+        # creates the inbox lazily on first use, so reading _steering_queue
+        # would report "empty" for an agent that has never steered. Resolved
+        # exactly as the POST half does.
+        queue = getattr(agent, "steering_queue", None) if agent else None
+        inbox = queue() if callable(queue) else None
+        if inbox is None:
             return {"pending": 0, "messages": [], "dropped": 0}
         drain = (params.get("drain") or [""])[0].lower() in ("1", "true", "yes")
-        messages = queue.drain() if drain else []
+        messages = inbox.drain() if drain else []
         return {
-            "pending": queue.pending(),
+            "pending": inbox.pending(),
             "messages": messages,
-            "dropped": queue.dropped_count,
+            "dropped": inbox.dropped_count,
         }
 
     def _autonomous_status(self) -> Dict[str, Any]:
