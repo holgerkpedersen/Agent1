@@ -101,6 +101,7 @@ Type `quit` or `exit` to leave.
 | `display verbose\|clean\|quiet` | Adjust how much tool activity is printed |
 | `kg add <fact\|file\|tag\|symbol> <key> [value...]` | Add a knowledge-graph entry (persisted) |
 | `kg show [section [key]]` | Print the knowledge graph, one section, or one key |
+| `kg diagram [section]` | Draw the knowledge graph as a UTF-8 tree diagram |
 | `kg remove <section> <key>` | Delete one knowledge-graph entry |
 | `workspace` | Show the root the agent works on, plus its alias |
 | `workspace <path>` | Switch to another root for the rest of the session |

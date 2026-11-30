@@ -736,6 +736,19 @@ Fuzzy matching works with partial names: `model 27b`, `model gemma`, `model lagu
   facts (2):
     deployment: single-host docker compose [2026-10-31T14:22:01]
 
+> kg diagram
+knowledge graph  (4 sections, 39 entries)
+
+► facts  (19)
+├── kg-command
+│   ├── kg (kg_cmd.py) adds/shows/removes _knowledge_graph entries
+│   └── · 2026-11-30T23:12:51+00:00
+
+> kg diagram tags
+► tags  (3)
+├── memory-subsystem
+│   └── Memory: persistence.py, memory_store.py, types.py
+
 > kg remove facts deployment
   [kg] removed facts/deployment
 
@@ -762,6 +775,16 @@ and `clear` prints a hint on how to populate it: add entries with `kg add
 fact <key> <value>` (see above) or seed the curated starter set with
 `python scripts/seed_kg.py`. The working-memory and semantic-index lines are
 only shown when they hold data.
+
+`kg show` prints a flat `key: value [timestamp]` list, which stops being
+readable once the graph holds a few dozen entries. `kg diagram` draws the same
+entries as a UTF-8 box-drawing tree grouped by section, and
+`kg diagram <section>` draws one section. Both the REPL command and the
+standalone `python scripts/kg_diagram.py` CLI render through
+`agent_core/kg_diagram.py`, so the two layouts cannot disagree; the CLI wraps
+long values at `--width` columns (default 72), `--compact` clips each value to
+one line, and `--out <file>` writes the diagram as UTF-8 instead of printing
+it.
 
 Knowledge-graph entries are stored in `agent_memory.json` under the
 `knowledge_graph` key with schema `{section: {key: {"value", "ts"}}}` —

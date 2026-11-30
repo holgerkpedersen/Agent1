@@ -13,6 +13,7 @@ Usage:
     kg add symbol <name> <definition> Record a code symbol
     kg show                            Print every entry grouped by section
     kg show <section> [key]          Print one section, or one key of it
+    kg diagram [section]             Draw the graph as a UTF-8 tree diagram
     kg remove <section> <key>        Delete one entry
 
 Sections are the four keys ``clear``/persistence already understand:
@@ -23,6 +24,12 @@ entry with no note stores an empty string.
 
 The command is additive: it never rewrites sections it was not given, and
 it saves memory after every mutation so the entry survives the session.
+
+``kg show`` prints a flat ``key: value [ts]`` list, which is fine for a few
+entries but impossible to scan at 40.  ``kg diagram`` renders the same graph as
+a box-drawing tree through ``agent_core.kg_diagram`` — the module the
+standalone ``scripts/kg_diagram.py`` CLI also uses, so the REPL and the CLI can
+never disagree about the layout.
 """
 
 from __future__ import annotations
@@ -32,6 +39,8 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from agent_core.kg_diagram import SECTIONS, render, render_section
+
 from .base import Command
 
 if TYPE_CHECKING:
@@ -39,8 +48,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The four canonical sections of the knowledge graph.
-SECTIONS = ("facts", "files", "tags", "symbols")
+#: The four canonical sections of the knowledge graph.  Re-exported from
+#: ``agent_core.kg_diagram`` so the renderer and the command share one tuple;
+#: ``agent_core.prompts.context_blocks`` imports ``SECTIONS`` from here.
+__all__ = ["KGCommand", "SECTIONS", "add_entry", "remove_entry"]
 
 #: Singular aliases accepted on the command line (fact -> facts, ...).
 _ALIASES = {"fact": "facts", "file": "files", "tag": "tags", "symbol": "symbols"}
@@ -124,6 +135,8 @@ class KGCommand(Command):
             return await self._add(agent, rest)
         if verb == "show":
             return self._show(agent, rest)
+        if verb == "diagram":
+            return self._diagram(rest, agent)
         if verb == "remove":
             return self._remove(agent, rest)
         self.error(f"unknown kg subcommand: {verb}")
@@ -176,6 +189,22 @@ class KGCommand(Command):
             print(f"    {key}: {self._render(value)}")
         return True
 
+    def _diagram(self, rest: list[str], agent: "Agent") -> bool:
+        """Print the graph (or one section) as a UTF-8 tree diagram."""
+        graph = getattr(agent, "_knowledge_graph", None)
+        graph = graph if isinstance(graph, dict) else {}
+        if rest:
+            section = _canonical(rest[0])
+            if section is None:
+                self.error(
+                    f"unknown section {rest[0]!r} (known: {', '.join(SECTIONS)})"
+                )
+                return True
+            print(render_section(graph, section))
+        else:
+            print(render(graph))
+        return True
+
     def _remove(self, agent: "Agent", rest: list[str]) -> bool:
         if len(rest) < 2:
             self._usage()
@@ -206,3 +235,4 @@ class KGCommand(Command):
     def _usage() -> None:
         print("  Usage: kg add <fact|file|tag|symbol> <key> [value...]")
         print("         kg show [section [key]]  |  kg remove <section> <key>")
+        print("         kg diagram [section]     (UTF-8 tree view of the graph)")

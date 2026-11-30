@@ -142,3 +142,76 @@ def test_kg_command_metadata() -> None:
     cmd = KGCommand()
     assert cmd.name == "kg"
     assert "kg" in cmd.help_text
+
+
+# ── kg diagram ────────────────────────────────────────────────────────
+# The tree view renders the IN-MEMORY graph, so it must track the live dict
+# and must never persist anything (it is a read-only view like `show`).
+
+
+@pytest.mark.asyncio
+async def test_diagram_renders_the_in_memory_graph(capsys) -> None:
+    agent = _StubAgent(
+        {
+            "facts": {"theme": {"value": "dark", "ts": "2025-01-01T00:00:00"}},
+            "symbols": {"run": {"value": "cli.py:10", "ts": ""}},
+        }
+    )
+    cmd = KGCommand()
+    await cmd.execute(["diagram"], agent)
+    out = capsys.readouterr().out
+
+    assert "knowledge graph  (2 sections, 2 entries)" in out
+    assert "\u25ba facts  (1)" in out, "section header must be the UTF-8 one"
+    assert "dark" in out
+    assert "cli.py:10" in out
+    assert agent.save_count == 0, "diagram must not mutate/persist"
+
+
+@pytest.mark.asyncio
+async def test_diagram_of_one_section_excludes_others(capsys) -> None:
+    agent = _StubAgent(
+        {
+            "facts": {"theme": {"value": "dark", "ts": ""}},
+            "tags": {"d": {"value": "second", "ts": ""}},
+        }
+    )
+    cmd = KGCommand()
+    await cmd.execute(["diagram", "facts"], agent)
+    out = capsys.readouterr().out
+
+    assert "facts" in out and "dark" in out
+    assert "second" not in out, "a named section must not render the whole graph"
+
+
+@pytest.mark.asyncio
+async def test_diagram_of_empty_graph_explains_how_to_fill_it(capsys) -> None:
+    agent = _StubAgent()
+    cmd = KGCommand()
+    await cmd.execute(["diagram"], agent)
+    assert "empty" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_diagram_unknown_section_errors(capsys) -> None:
+    agent = _StubAgent({"facts": {"theme": {"value": "dark", "ts": ""}}})
+    cmd = KGCommand()
+    await cmd.execute(["diagram", "bogus"], agent)
+    out = capsys.readouterr().out
+    assert "unknown section" in out
+    assert agent.save_count == 0
+
+
+@pytest.mark.asyncio
+async def test_diagram_accepts_a_singular_alias(capsys) -> None:
+    """`kg diagram fact` is accepted like `kg add fact`, via _canonical."""
+    agent = _StubAgent({"facts": {"theme": {"value": "dark", "ts": ""}}})
+    cmd = KGCommand()
+    await cmd.execute(["diagram", "fact"], agent)
+    assert "dark" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_usage_mentions_the_diagram_subcommand(capsys) -> None:
+    await KGCommand().execute([], _StubAgent())
+    assert "kg diagram" in capsys.readouterr().out

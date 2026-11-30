@@ -96,7 +96,7 @@ SEED: dict[str, dict[str, Any]] = {
         "kg-command": (
             "kg (kg_cmd.py) adds/shows/removes _knowledge_graph entries "
             "{section: {key: {value, ts}}}; each mutation calls "
-            "_save_memory(); prompts/context_blocks.py renders it."
+            "_save_memory(); context_blocks.py renders it."
         ),
         "clear-command": (
             "clear wipes history, KG, working memory, semantic index, "
@@ -110,7 +110,7 @@ SEED: dict[str, dict[str, Any]] = {
         "semantic-memory-loop": (
             "memory/distill.py record_turn writes a ledger entry per turn; "
             "memory/scoring.rank_memories ranks it (fail-open); "
-            "memory/types.semantic_memory_block reads it back."
+            "memory/types.semantic_memory_block reads it."
         ),
         # -- REPL & command registry ----------------------------------------
         "command-registry": (
@@ -165,12 +165,13 @@ SEED: dict[str, dict[str, Any]] = {
         # -- skills --------------------------------------------------------------
         "skills": (
             "skills.py loads on-demand SKILL.md bodies and injects a hint "
-            "block; the read_skill NLP tool returns the body."
+            "block; read_skill NLP tool returns it."
         ),
         # -- kanban bridge -------------------------------------------------------
         "kanban-bridge": (
             "commands/kanban_cmd.py works a card across both repos and the "
-            "card<->issue keys; issue_router.py routes issues back to the board."
+            "card<->issue keys; issue_router.py routes issues back to the board. "
+            "Detail: docs/kanban-notes.md."
         ),
         # -- reply-language policy ------------------------------------------------
         "reply-language": (
@@ -426,6 +427,62 @@ def orphans(
     return sorted(out)
 
 
+def stored_values(graph: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Re-shape the stored graph (``{value, ts}``) into seed form."""
+    out: dict[str, dict[str, Any]] = {}
+    for section, items in graph.items():
+        if isinstance(items, dict):
+            out[section] = {
+                key: (value.get("value") if isinstance(value, dict) else value)
+                for key, value in items.items()
+            }
+    return out
+
+
+def stale_entries(
+    seed: dict[str, dict[str, Any]] | None = None,
+    graph: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
+    """Return ``section/key`` labels whose stored value differs from the seed.
+
+    The counterpart of :func:`orphans`: that one finds keys the seed no longer
+    defines, this one finds seeded keys whose STORED TEXT is out of date — or
+    that are missing from the store entirely, because ``--force`` restores
+    both.  Both used to be detectable only by running pytest, so the model
+    quietly read the old text in the meantime.
+    """
+    seed = build_seed() if seed is None else seed
+    graph = load_graph() if graph is None else graph
+    live = stored_values(graph)
+    out: list[str] = []
+    for section in SECTIONS:
+        for key, value in seed.get(section, {}).items():
+            stored = live.get(section, {}).get(key)
+            if _one_line(stored) != _one_line(value):
+                out.append(f"{section}/{key}")
+    return sorted(out)
+
+
+def missing_entries(
+    seed: dict[str, dict[str, Any]] | None = None,
+    graph: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
+    """Return ``section/key`` labels the seed defines but the store lacks.
+
+    Split out from :func:`stale_entries` so ``--check`` can say "never seeded"
+    instead of blaming an outdated value.
+    """
+    seed = build_seed() if seed is None else seed
+    graph = load_graph() if graph is None else graph
+    live = stored_values(graph)
+    return sorted(
+        f"{section}/{key}"
+        for section in SECTIONS
+        for key in seed.get(section, {})
+        if key not in live.get(section, {})
+    )
+
+
 def save_graph(
     graph: dict[str, dict[str, Any]], memory_path: str | None = None
 ) -> None:
@@ -469,6 +526,45 @@ def budget_report(seed: dict[str, dict[str, Any]] | None = None) -> tuple[int, b
         and not oversized_entries(seed)
     )
     return total, fits
+
+
+def dropped_entries(
+    seed: dict[str, dict[str, Any]] | None = None,
+) -> list[tuple[str, str]]:
+    """Entries the prompt would drop, as ``(label, reason)``.
+
+    The persisted graph is allowed to be bigger than the seed: ``kg add``
+    records knowledge and :func:`merge` never deletes, so a session's additions
+    survive.  Only the PROMPT is capped.  What must never happen is an entry
+    that silently fails to reach the model, so this predicts the three ways
+    the renderer drops one:
+
+    ``too-long``  the entry alone is wider than :data:`MAX_KG_ENTRY_CHARS`;
+    ``line-cap``  it sits past :data:`MAX_KG_BLOCK_LINES` entries;
+    ``char-cap``  the block reached :data:`MAX_KG_BLOCK_CHARS` before it.
+
+    Reasons are reported in that precedence order (the first that applies).
+    Sections are walked in :data:`SECTIONS` order and entries in stored order,
+    which is the order the prompt renderer emits, so a ``line-cap``/``char-cap``
+    label is exactly the tail the model does not see.
+    """
+    seed = build_seed() if seed is None else seed
+    out: list[tuple[str, str]] = []
+    total = _BLOCK_OVERHEAD
+    index = 0
+    for section in SECTIONS:
+        for key, value in seed.get(section, {}).items():
+            line = rendered_entry(section, key, value)
+            total += len(line) + 1
+            label = f"{section}/{key}"
+            if len(line) > MAX_KG_ENTRY_CHARS:
+                out.append((label, "too-long"))
+            elif index >= MAX_KG_BLOCK_LINES:
+                out.append((label, "line-cap"))
+            elif total > MAX_KG_BLOCK_CHARS:
+                out.append((label, "char-cap"))
+            index += 1
+    return out
 
 
 def live_agent_owners(memory_path: str | None = None) -> list[dict[str, Any]]:
@@ -526,9 +622,44 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="report system-prompt budget usage and exit",
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="compare the stored graph with the seed; exit 1 on drift",
+    )
     args = parser.parse_args(argv)
 
     seed = build_seed()
+    if args.check:
+        graph_now = load_graph()
+        absent = missing_entries(seed, graph_now)
+        stale = [k for k in stale_entries(seed, graph_now) if k not in set(absent)]
+        extra = orphans(seed, graph_now)
+        live = stored_values(graph_now)
+        total, fits = budget_report(live)
+        for label in absent:
+            print(f"  MISSING: {label} — the seed defines it, the store lacks it")
+        for label in stale:
+            print(f"  STALE: {label} — the stored value differs from the seed")
+        for label in extra:
+            print(f"  ORPHAN: {label} — the seed no longer defines this key")
+        if not fits:
+            print(
+                f"  OVER BUDGET: stored graph renders {total} chars / "
+                f"{entry_count(live)} lines; caps are {MAX_KG_BLOCK_CHARS} "
+                f"chars / {MAX_KG_BLOCK_LINES} lines"
+            )
+        if stale or extra or absent or not fits:
+            print(
+                "drift detected — re-seed with "
+                "`python scripts/seed_kg.py --force --prune`"
+            )
+            return 1
+        print(
+            f"no drift: {entry_count(live)} entries match the seed "
+            f"({total} chars / {MAX_KG_BLOCK_CHARS})"
+        )
+        return 0
     if args.budget:
         total, fits = budget_report(seed)
         entries = entry_count(seed)

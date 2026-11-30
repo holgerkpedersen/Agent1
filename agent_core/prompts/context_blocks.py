@@ -338,20 +338,43 @@ def _knowledge_graph_block(agent: "Agent") -> str:
                 lines.append(f"{section}/{key}: {_one_line(text)}")
         if not lines:
             return ""
-        body = "\n".join(lines[: MAX_KG_BLOCK_LINES])
-        if len(lines) > MAX_KG_BLOCK_LINES:
-            body += f"\n… {len(lines) - MAX_KG_BLOCK_LINES} more — run 'kg show'"
-        return (
+        header = (
             KNOWLEDGE_GRAPH_MARKER
             + "\nRecorded with the REPL command "
             "`kg add <fact|file|tag|symbol> <key> [value]`; persisted across "
             "sessions and listed by `clear stats`.\n"
-            + body
-            + "\nUse `kg add` as you work, not at the end: after reading a file "
+        )
+        footer = (
+            "\nUse `kg add` as you work, not at the end: after reading a file "
             "record it with `kg add file <path> <why it matters>`; when a prompt "
             "teaches something that stays true next session record it with "
             "`kg add fact <key> <value>`.\n"
-        )[:MAX_KG_BLOCK_CHARS]
+        )
+        # Two independent caps: at most MAX_KG_BLOCK_LINES entries, and at most
+        # MAX_KG_BLOCK_CHARS rendered characters.  The char cap is enforced by
+        # DROPPING WHOLE ENTRIES, never by slicing the assembled string: a
+        # ``[:MAX_KG_BLOCK_CHARS]`` slice used to cut the last value mid-word
+        # (``symbols/_save_memory: persistence.py (~336): per``) and, because
+        # the footer sat before the slice, it also silently removed the
+        # ``kg add`` steering and the ``kg show`` pointer exactly when the graph
+        # was big enough to need them.
+        kept = list(lines[:MAX_KG_BLOCK_LINES])
+        total = len(lines)
+        while True:
+            body = "\n".join(kept)
+            if total > len(kept):
+                body += f"\n… {total - len(kept)} more — run 'kg show'"
+            block = header + body + footer
+            if len(block) <= MAX_KG_BLOCK_CHARS:
+                return block
+            if not kept:
+                break
+            kept.pop()
+        # Pathological only: not even one entry fits beside the header (an entry
+        # cap wider than the block cap).  Keep the header and the pointer, and
+        # still never emit half a value.
+        block = header + f"\n… {total} more — run 'kg show'"
+        return block[:MAX_KG_BLOCK_CHARS] if len(block) > MAX_KG_BLOCK_CHARS else block
     except Exception:
         logger.exception("Knowledge graph block unavailable:\n")
         return ""

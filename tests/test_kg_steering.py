@@ -15,9 +15,12 @@ when it reads files and works from prompts:
   the marker exported by ``agent_core.run_utils`` (single source of truth).
 """
 
+import re
+
 from agent_core.prompts.context_blocks import _knowledge_graph_block
 from agent_core.run_utils import (
     KNOWLEDGE_GRAPH_MARKER,
+    MAX_KG_BLOCK_CHARS,
     MAX_KG_BLOCK_LINES,
     strip_dynamic_system_blocks,
 )
@@ -93,6 +96,86 @@ def test_overflow_is_capped_and_points_at_kg_show() -> None:
     assert "run 'kg show'" in block
     assert "facts/k0: v0" in block
     assert f"facts/k{MAX_KG_BLOCK_LINES + 6}" not in block
+
+
+# ── the char cap must never cut mid-entry, and never eat the steering ─────
+
+
+def _many_long(graph_limit: int = 400) -> dict:
+    """A graph whose entries alone outgrow ``MAX_KG_BLOCK_CHARS``."""
+    return {
+        "facts": {
+            f"k{i}": {"value": "x" * 170} for i in range(graph_limit)
+        }
+    }
+
+
+def _many_marked(graph_limit: int = 400) -> dict:
+    """Same, but every value ends in a sentinel that a cut would destroy."""
+    return {
+        "facts": {
+            f"k{i}": {"value": "y" * 165 + "END"} for i in range(graph_limit)
+        }
+    }
+
+
+def test_char_cap_keeps_every_rendered_line_whole() -> None:
+    """A blind ``[:MAX_KG_BLOCK_CHARS]`` slice cut an entry mid-sentence.
+
+    Regression: the block was sliced at the cap, so the last line reached the
+    model as ``symbols/_save_memory: persistence.py (~336): per`` — a truncated
+    fact with no ellipsis and no overflow marker.  Every line that survives
+    must be a whole entry, so a cut value can never be mistaken for a fact.
+    """
+    block = _knowledge_graph_block(_StubAgent(_many_marked()))
+    assert len(block) <= MAX_KG_BLOCK_CHARS
+    entries = [ln for ln in block.splitlines() if ln.startswith("facts/")]
+    assert entries, "the fixture should still render some entries"
+    for line in entries:
+        assert line.endswith("END"), (
+            f"the char cap produced a partial entry: {line[-40:]!r}"
+        )
+        assert re.fullmatch(r"facts/k\d+: y+END", line), line
+
+
+def test_char_cap_keeps_the_steering_footer() -> None:
+    """The footer is what makes the model USE ``kg add``; it must survive.
+
+    Regression: the footer was appended *before* the char slice, so a graph
+    that filled the cap dropped both steering lines AND the ``kg show``
+    pointer, leaving an unexplained wall of entries.
+    """
+    block = _knowledge_graph_block(_StubAgent(_many_long()))
+    assert len(block) <= MAX_KG_BLOCK_CHARS
+    assert "kg add file <path> <why it matters>" in block, (
+        "the read-a-file steering line was cut off by the char cap"
+    )
+    assert "kg add fact <key> <value>" in block
+    assert "as you work, not at the end" in block
+    assert "run 'kg show'" in block, (
+        "a truncated graph must say where the rest is"
+    )
+
+
+def test_char_cap_marks_how_many_entries_were_dropped() -> None:
+    """Dropping entries silently is worse than dropping them loudly."""
+    graph = _many_long()
+    total = len(graph["facts"])
+    block = _knowledge_graph_block(_StubAgent(graph))
+    shown = len(re.findall(r"^facts/k\d+:", block, re.MULTILINE))
+    marker = re.search(r"… (\d+) more — run 'kg show'", block)
+    assert marker, "a cut by the char cap must report the overflow count"
+    assert int(marker.group(1)) == total - shown
+    assert shown < total, "the fixture should actually overflow the cap"
+    # Nothing may be dropped without being accounted for.
+    assert shown + int(marker.group(1)) == total
+
+
+def test_char_cap_still_renders_the_header_and_command() -> None:
+    """Truncation must not cost the model the block's own documentation."""
+    block = _knowledge_graph_block(_StubAgent(_many_long()))
+    assert block.startswith(KNOWLEDGE_GRAPH_MARKER)
+    assert "`kg add <fact|file|tag|symbol> <key> [value]`" in block
 
 
 # ── single copy per rebuild ───────────────────────────────────────────────

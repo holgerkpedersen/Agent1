@@ -141,6 +141,85 @@ class SeedKgTests(unittest.TestCase):
         out = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
         self.assertIn("files/ghost.py", out)
 
+    # -- --check: drift detection without pytest ---------------------------
+
+    def test_stale_entries_flags_a_value_that_differs_from_the_seed(self):
+        """The counterpart of orphans(): a key can exist with out-of-date text.
+
+        Regression: ``agent_memory.json`` served ``AgentCore (~428)`` for a
+        459-line class while the seed was correct; nothing outside pytest
+        compared the stored TEXT with the seed, so the model read the stale
+        value until someone happened to run the suite.
+        """
+        key = next(iter(seed_kg.SEED["files"]))
+        graph = {section: {} for section in seed_kg.SECTIONS}
+        for section, entries in seed_kg.SEED.items():
+            for k, v in entries.items():
+                graph[section][k] = {"value": v, "ts": "x"}
+        self.assertEqual(seed_kg.stale_entries(seed_kg.SEED, graph), [])
+        graph["files"][key] = {"value": "an older description", "ts": "x"}
+        self.assertEqual(seed_kg.stale_entries(seed_kg.SEED, graph), [f"files/{key}"])
+        # An absent key must be reported as MISSING, not as a stale value.
+        del graph["files"][key]
+        self.assertEqual(seed_kg.missing_entries(seed_kg.SEED, graph), [f"files/{key}"])
+        self.assertEqual(seed_kg.stale_entries(seed_kg.SEED, graph), [f"files/{key}"])
+
+    def test_stale_entries_ignores_whitespace_reflow(self):
+        """Re-wrapping a value must not be reported as drift."""
+        seed = seed_kg.build_seed()
+        section = "facts"
+        key = next(iter(seed[section]))
+        graph = {s: {} for s in seed_kg.SECTIONS}
+        for s, entries in seed.items():
+            for k, v in entries.items():
+                graph[s][k] = {"value": v, "ts": "x"}
+        graph[section][key]["value"] = "  " + seed[section][key].replace(
+            " ", "\n  "
+        )
+        self.assertEqual(seed_kg.stale_entries(seed, graph), [])
+
+    def test_cli_check_passes_on_a_freshly_seeded_file(self):
+        seed_kg.save_graph(seed_kg.merge(seed_kg.build_seed(), {})[0], self.memory)
+        with patch.object(seed_kg, "MEMORY_PATH", self.memory):
+            self.assertEqual(seed_kg.main(["--check"]), 0)
+
+    def test_cli_check_fails_on_a_stale_value(self):
+        merged, _ = seed_kg.merge(seed_kg.build_seed(), {})
+        key = next(iter(seed_kg.SEED["files"]))
+        merged["files"][key]["value"] = "an older description"
+        seed_kg.save_graph(merged, self.memory)
+        with patch.object(seed_kg, "MEMORY_PATH", self.memory):
+            with patch("builtins.print") as printed:
+                rc = seed_kg.main(["--check"])
+        self.assertEqual(rc, 1, "--check must exit non-zero on drift")
+        out = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertIn(f"files/{key}", out)
+        self.assertIn("--force --prune", out)
+
+    def test_cli_check_fails_on_an_orphan(self):
+        merged, _ = seed_kg.merge(seed_kg.build_seed(), {})
+        merged["symbols"]["ghost"] = {"value": "removed from the seed", "ts": "x"}
+        seed_kg.save_graph(merged, self.memory)
+        with patch.object(seed_kg, "MEMORY_PATH", self.memory):
+            with patch("builtins.print") as printed:
+                rc = seed_kg.main(["--check"])
+        self.assertEqual(rc, 1)
+        out = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertIn("symbols/ghost", out)
+
+    def test_cli_check_never_writes_and_never_probes_live_sessions(self):
+        """``--check`` is read-only: no file write, no lock probe."""
+        seed_kg.save_graph({"symbols": {"ghost": {"value": "old"}}}, self.memory)
+        before = os.path.getmtime(self.memory)
+        with patch.object(seed_kg, "MEMORY_PATH", self.memory), \
+                patch.object(seed_kg, "live_agent_owners",
+                             side_effect=AssertionError("probed")), \
+                patch.object(seed_kg, "save_graph",
+                             side_effect=AssertionError("wrote")):
+            self.assertEqual(seed_kg.main(["--check"]), 1)
+        self.assertEqual(os.path.getmtime(self.memory), before)
+        self.assertIn("ghost", seed_kg.load_graph(self.memory)["symbols"])
+
     # -- save/load round-trip through persistence -------------------------
 
     def test_save_then_load_roundtrips(self):
@@ -809,44 +888,79 @@ class PersistedGraphDriftTests(unittest.TestCase):
             "'session <name>' to reload) before re-seeding, or the seed is lost."
         )
 
-    def test_stored_graph_matches_the_seed(self):
-        """A stale stored graph must not pass silently.
+    def test_stale_seeded_values_in_the_store_are_reported(self):
+        """A stale seeded value must be detectable ON DISK, not just in SEED.
 
         Regression: this drift went unnoticed because every earlier accuracy
         test compared the SEED against itself, never against agent_memory.json.
         A running Agent1 then reverted the seeded graph on its next turn and
         nothing failed, so the model read ``~428`` pointers for a 459-line class.
+
+        Only SEEDED keys are asserted here.  The store legitimately holds more
+        than the seed -- ``kg add`` records facts and :func:`seed_kg.merge`
+        never deletes -- so requiring ``store == seed`` would force a prune that
+        destroys real knowledge (and ``--prune`` also drops hand-added keys).
+        Stale seeded text is different: it is objectively out of date, and
+        ``--force`` rewrites it without deleting anything.
         """
         if not os.path.exists(seed_kg.MEMORY_PATH):
             self.skipTest("no agent_memory.json in this workspace")
-        stale, orphans = self._drifted(seed_kg.build_seed(), seed_kg.load_graph())
+        stale, _orphans = self._drifted(seed_kg.build_seed(), seed_kg.load_graph())
         self.assertEqual(
             stale,
             [],
             "agent_memory.json holds values that differ from scripts/seed_kg.py: "
-            f"{', '.join(stale)} — re-seed with "
-            "`python scripts/seed_kg.py --force --prune`" + self._live_hint(),
-        )
-        self.assertEqual(
-            orphans,
-            [],
-            "agent_memory.json holds keys the seed no longer defines: "
-            f"{', '.join(orphans)} — drop them with "
-            "`python scripts/seed_kg.py --prune`" + self._live_hint(),
+            f"{', '.join(stale)} — rewrite them with "
+            "`python scripts/seed_kg.py --force`" + self._live_hint(),
         )
 
-    def test_stored_graph_stays_inside_the_prompt_caps(self):
-        """A stored graph over the cap truncates silently in the prompt."""
+    def test_curated_seed_stays_inside_the_prompt_caps(self):
+        """The curated seed is the part this repo owns: it must fit every cap.
+
+        The seed is what a checkout starts from, so an over-budget seed means a
+        fresh workspace silently loses entries.  The stored graph is checked
+        separately (it may exceed the seed after ``kg add``); the enforceable
+        rule for it is that nothing is DROPPED silently, see
+        ``test_no_stored_entry_is_dropped_by_the_prompt``.
+        """
+        seed = seed_kg.build_seed()
+        total, fits = seed_kg.budget_report(seed)
+        self.assertTrue(
+            fits,
+            f"the curated seed renders {total} chars / "
+            f"{seed_kg.entry_count(seed)} lines; caps are "
+            f"{seed_kg.MAX_KG_BLOCK_CHARS} chars / "
+            f"{seed_kg.MAX_KG_BLOCK_LINES} lines — shorten values in "
+            "scripts/seed_kg.py",
+        )
+        self.assertEqual(
+            seed_kg.dropped_entries(seed),
+            [],
+            "the curated seed contains entries the prompt would cut",
+        )
+
+    def test_no_stored_entry_is_dropped_by_the_prompt(self):
+        """An entry on disk must reach the model or be reported, never vanish.
+
+        This is the invariant the caps actually protect.  Previously the test
+        asserted ``budget_report(store)`` fits, which cannot hold once a session
+        uses ``kg add``: the renderer caps the block and the entry count, so a
+        richer store necessarily overflows.  What must not happen is a silent
+        truncation -- that is how ``symbols/_save_memory`` was losing its tail
+        mid-word before the renderer learned to drop whole entries.
+        """
         if not os.path.exists(seed_kg.MEMORY_PATH):
             self.skipTest("no agent_memory.json in this workspace")
         live = self._as_seed(seed_kg.load_graph())
-        total, fits = seed_kg.budget_report(live)
-        self.assertTrue(
-            fits,
-            f"stored graph renders {total} chars / {seed_kg.entry_count(live)} "
-            f"lines; caps are {seed_kg.MAX_KG_BLOCK_CHARS} chars / "
-            f"{seed_kg.MAX_KG_BLOCK_LINES} lines — run "
-            "`python scripts/seed_kg.py --force --prune`",
+        total, _fits = seed_kg.budget_report(live)
+        dropped = seed_kg.dropped_entries(live)
+        self.assertEqual(
+            [label for label, _ in dropped],
+            [],
+            f"agent_memory.json holds {seed_kg.entry_count(live)} entries "
+            f"({total} chars) and the prompt drops {len(dropped)} of them: "
+            f"{dropped} — shorten them, or move long prose into docs/ and "
+            "keep a one-line pointer",
         )
 
 

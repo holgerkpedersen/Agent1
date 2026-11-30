@@ -7404,5 +7404,163 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "355",
+    "date": "2026-11-30T20:45:21+00:00",
+    "title": "Change scripts/kg_diagram.py",
+    "context": "Written C:\\Dev\\Agent1\\scripts\\kg_diagram.py (4864 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified scripts/kg_diagram.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "scripts/kg_diagram.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "356",
+    "date": "2026-11-30T20:47:06+00:00",
+    "title": "Change tests/test_kg_diagram.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_kg_diagram.py (2881 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_kg_diagram.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kg_diagram.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "357",
+    "date": "2026-11-30T21:48:02+00:00",
+    "title": "Change agent_core/kg_diagram.py",
+    "context": "Written C:\\Dev\\Agent1\\agent_core\\kg_diagram.py (7176 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified agent_core/kg_diagram.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/kg_diagram.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "358",
+    "date": "2026-11-30T21:48:24+00:00",
+    "title": "Change agent_core/commands/kg_cmd.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\commands\\kg_cmd.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/commands/kg_cmd.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/commands/kg_cmd.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "359",
+    "date": "2026-11-30T21:49:11+00:00",
+    "title": "Change tests/test_kg_command.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_kg_command.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_kg_command.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kg_command.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "360",
+    "date": "2026-11-30T22:56:42+00:00",
+    "title": "Change tests/test_kg_steering.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_kg_steering.py [verify] py_compile ✓ [verify] ruff style 2 (advisory - do not edit again just for formatting): test_kg_steering.py:18: F401 [*] `re` imported but unused",
+    "decision": "edit modified tests/test_kg_steering.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kg_steering.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "361",
+    "date": "2026-11-30T23:07:52+00:00",
+    "title": "Change docs/kanban-notes.md",
+    "context": "Written C:\\Dev\\Agent1\\docs\\kanban-notes.md (2771 bytes)",
+    "decision": "write modified docs/kanban-notes.md without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "docs/kanban-notes.md"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "362",
+    "date": "2026-11-30T23:16:28+00:00",
+    "title": "Change facts/deployment",
+    "context": "README.md:102:| `kg add <fact\\|file\\|tag\\|symbol> <key> [value...]` | Add a knowledge-graph entry (persisted) | README.md:103:| `kg show [section [key]]` | Print the knowledge graph, one section, or o",
+    "decision": "run modified facts/deployment without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
