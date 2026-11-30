@@ -952,14 +952,10 @@ class AgentCore:
         Never raises — the report says so instead, because a failed analysis
         must not break the caller's turn.
         """
-        from agent_core.decision_improvement import propose_decision_updates
+        from agent_core.decision_improvement import collect_proposals
 
         try:
-            collector = self._decision_collector_for_workspace()
-            collector.aggregate_periodic()
-            proposals = propose_decision_updates(
-                self.workspace, collector, threshold=threshold
-            )
+            proposals = collect_proposals(self.workspace, threshold=threshold)
         except Exception as e:  # noqa: BLE001 — analysis is bookkeeping only
             logger.debug("decision improvement pass failed", exc_info=True)
             return f"Decision improvement analysis failed: {e}"

@@ -348,3 +348,51 @@ def test_format_report_handles_every_optional_field(proposal_kwargs):
 def test_format_report_of_nothing_is_stable_text():
     """The CLI and the REPL share this string, so it must not be empty."""
     assert format_improvement_report([]).startswith("No decision needs rewording")
+
+
+# ── one algorithm: CLI and AgentCore agree (Phase 4.3 resolution) ──────────
+
+
+def test_collect_proposals_is_the_one_analysis(tmp_path, monkeypatch):
+    """``decide improve`` and ``AgentCore._improve_decisions`` agree exactly.
+
+    Before this was pinned, the CLI had its own three-step analysis while
+    ``_improve_decisions`` had a second copy — two code paths that could
+    silently report different drift for the same workspace.  Both now go
+    through :func:`agent_core.decision_improvement.collect_proposals`, so a
+    report from one can never contradict the other.
+    """
+    from agent_core.agent import AgentCore
+    from agent_core.commands import decide_cmd
+    from agent_core.decision_improvement import collect_proposals
+
+    decision_id = _drifting_workspace(tmp_path)
+    before = _snapshot(tmp_path)
+
+    direct = collect_proposals(tmp_path)
+    via_cli = decide_cmd._collect_proposals(_Agent(tmp_path), 0.5)
+    import asyncio as _asyncio
+
+    via_agent = _asyncio.run(AgentCore(workspace=str(tmp_path))._improve_decisions())
+
+    # The CLI helper delegates rather than re-implementing: same objects.
+    assert [p.decision_id for p in via_cli] == [p.decision_id for p in direct]
+    assert [p.confidence for p in via_cli] == [p.confidence for p in direct]
+
+    # The agent's own report describes exactly what the shared pass found.
+    assert decision_id in via_agent
+    for proposal in direct:
+        assert f"#{proposal.decision_id}" in via_agent
+
+    # Every entry point stayed read-only.
+    assert _snapshot(tmp_path) == before
+
+
+def test_collect_proposals_returns_empty_when_nothing_drifted(tmp_path):
+    """No discrepancies -> no proposals, not an error."""
+    from agent_core.decision_improvement import collect_proposals
+
+    _file(tmp_path, "agent_core/a.py")
+    _decision(tmp_path, "Calm decision", ["agent_core/a.py"])
+
+    assert collect_proposals(tmp_path) == []

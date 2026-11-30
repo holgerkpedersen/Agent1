@@ -688,15 +688,16 @@
     "locations": [
       "kanban:9bc4327f46b34853bb7fac0334c398cb"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "",
+    "evidence": "[note] resolving the open 4.3 follow-up in the autonomous-decision plan\n[note] Resolved plan follow-up 4.3: factored the shared analysis into decision_improvement.collect_proposals(); decide improve/apply and AgentCore._improve_decisions() now all delegate to it, so the previously dead 4.3 methods are on the single algorithm. Pinned by tests/test_decide_cmd_improvement.py::test_collect_proposals_is_the_one_analysis (124 decision+kanban tests pass).",
     "suggested_approach": "When working with Agent1, we need the agent to register its' own decisions, and flag discrepancies in the processing. These autonomous  decisions are to be collected and used to improve the major decisions in the Agent1 .decision.json file.\n\nSo we need tools to improve/measure/decide/build better solutions.\n\nCreate a major plan for this refactoring.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
-    "resolved_at": null,
-    "parent_card_id": "9bc4327f46b34853bb7fac0334c398cb"
+    "resolved_at": "2026-11-30T20:04:25+00:00",
+    "parent_card_id": "9bc4327f46b34853bb7fac0334c398cb",
+    "updated_at": "2026-11-30T19:58:03+00:00"
   },
   {
     "id": "iss-general-kanban_77a8784945ca4e36872d567467af2ea9",

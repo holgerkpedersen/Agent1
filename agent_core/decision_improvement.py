@@ -305,6 +305,28 @@ def propose_decision_updates(
     return proposals
 
 
+def collect_proposals(
+    workspace: str | Path,
+    threshold: float = 0.5,
+) -> list[DecisionUpdateProposal]:
+    """Aggregate both ledgers and return the proposals *threshold* allows.
+
+    The one definition of "analyse this workspace" (Phase 3 aggregation plus
+    Phase 4.1 proposal building).  ``decide improve``, ``decide apply`` and
+    :meth:`agent_core.agent.AgentCore._improve_decisions` all come through
+    here, so a CLI report and the agent's own report can never disagree about
+    which decisions drifted.
+
+    Reads only — a proposal is a suggestion, never an edit.  Raises whatever
+    the pipeline raises: the *caller* decides whether a failure is a traceback
+    (REPL) or a printed message (CLI).
+    """
+    base = Path(workspace).resolve()
+    collector = DecisionCollector(base)
+    collector.aggregate_periodic()
+    return propose_decision_updates(base, collector, threshold=threshold)
+
+
 # ── Review and application (Phase 4.2) ──────────────────────────────────────
 
 #: Title of a record written for a proposal that suggests no new title.

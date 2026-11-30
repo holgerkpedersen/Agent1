@@ -731,19 +731,17 @@ def _extract_threshold(args: list[str], command: Command) -> float | None:
 def _collect_proposals(agent: "Agent", threshold: float) -> list[Any]:
     """Aggregate the ledgers and build improvement proposals for *agent*.
 
-    Wraps the three read-only steps ``improve`` and ``apply`` share, so the two
-    subcommands can never analyse the workspace differently.  A failure is
-    returned as an empty list — the caller prints the "nothing to do" message
-    rather than a traceback.
+    Delegates to :func:`agent_core.decision_improvement.collect_proposals`, the
+    one definition of "analyse this workspace", so ``improve``/``apply`` and
+    :meth:`AgentCore._improve_decisions` can never analyse it differently.  A
+    failure is returned as an empty list — the caller prints the "nothing to
+    do" message rather than a traceback.
     """
-    from agent_core.decision_collector import DecisionCollector
-    from agent_core.decision_improvement import propose_decision_updates
+    from agent_core.decision_improvement import collect_proposals
 
     ws = str(Path(agent.workspace).resolve())
     try:
-        collector = DecisionCollector(ws)
-        collector.aggregate_periodic()
-        return propose_decision_updates(ws, collector, threshold=threshold)
+        return collect_proposals(ws, threshold=threshold)
     except Exception as exc:  # noqa: BLE001 — analysis is bookkeeping only
         print(f"Decision improvement analysis failed: {exc}")
         return []
