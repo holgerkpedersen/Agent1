@@ -323,8 +323,19 @@ def test_agent_turn_worker_reports_a_turn_error():
     assert "LLM timeout" in result["error"]
 
 
-def test_agent_turn_worker_without_an_agent_fails_closed():
-    """No live session to run on: say so instead of silently doing nothing."""
+def test_agent_turn_worker_without_an_agent_fails_closed(monkeypatch):
+    """No live session to run on: say so instead of silently doing nothing.
+
+    Regression (full-suite order pollution): an earlier test published a stub
+    on ``agent._shared_agent`` and the attribute leaked, so this fail-closed
+    check saw a stub with no ``chat_nlp`` and asserted against the wrong
+    error.  Deliberately remove the shared agent first: "no live session" is
+    the state under test, not an accident of test order.
+    """
+    import agent as agent_module
+
+    monkeypatch.delattr(agent_module, "_shared_agent", raising=False)
+
     result = exec_mod.agent_turn_worker({"id": "iss-x", "title": "t"}, agent=None)
 
     assert result["ok"] is False
