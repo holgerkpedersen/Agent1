@@ -81,6 +81,9 @@ GUARD_DEADLINE = "deadline"
 GUARD_STUCK = "stuck"
 GUARD_NO_MUTATION = "no_mutation"
 GUARD_BUDGET = "budget_exhausted"
+#: Mid-run user steering injected by the tool loop (agent_core.steering).
+#: Not a guard in the stopping sense — it records that the user's words landed.
+GUARD_STEERING = "steering"
 
 #: Caps on what is persisted.  The model ALWAYS receives the full payload;
 #: these bounds only keep trace files small (spec: "result truncated to a cap").

@@ -19,6 +19,7 @@ from harnessfix.tracing import (
     GUARD_BUDGET,
     GUARD_DEADLINE,
     GUARD_NO_MUTATION,
+    GUARD_STEERING,
     GUARD_STUCK,
     KIND_GUARD_TRIGGERED,
     KIND_LLM_RESPONSE,
@@ -128,6 +129,11 @@ except Exception:  # pragma: no cover - import isolation fallback
         }
     )
 READONLY_FANOUT_TOOLS: frozenset[str] = _PLAN_MODE_TOOLS - {"delegate"}
+
+#: Mid-run user steering (see :mod:`agent_core.steering`).  The user's words
+#: arrive while a run is in flight; the marker keeps them distinguishable from
+#: the turn's original request, and unlike guard notes they PERSIST in history.
+_USER_STEERING_NOTE = "USER STEERING (sent mid-run, take it into account now): {text}"
 
 _NO_PROGRESS_NUDGE = (
     "NOTE: You have now made {count} calls without discovering anything new "
@@ -833,8 +839,20 @@ class ToolLoopRunner:
         context_limit_tokens: int | None = None,
         usage_provider: Any = None,
         emit_thinking: Callable[[str], None] | None = None,
+        steering_source: Callable[[], list[str]] | None = None,
+        steering_queue: Any = None,
     ):
+        if steering_source is None and steering_queue is not None:
+            steering_source = getattr(steering_queue, "drain", None)
         self._emit_thinking = emit_thinking
+        #: Mid-run user steering (see :mod:`agent_core.steering`).  A callable
+        #: returning the pending messages and CLEARING them (``drain``).  The
+        #: loop calls it at safe checkpoints — between iterations, and after a
+        #: batch's tool results — never mid-batch, so an assistant tool_calls
+        #: message stays adjacent to its results (strict gateways reject a note
+        #: in between with HTTP 400).  None = no steering: byte-identical to
+        #: the pre-steering loop.
+        self._steering_source = steering_source
         self.max_iterations = max_iterations
         #: In-run context compaction (decision #B-5-compact): drop the oldest
         #: closed tool-exchange prefix once the live message list grows past a
@@ -1265,6 +1283,36 @@ class ToolLoopRunner:
         #: "insufficient tool messages following tool_calls message").
         deferred_notes: list[str] = []
 
+        def _drain_steering(iteration: int) -> None:
+            """Append pending mid-run user messages at a safe checkpoint.
+
+            Called at the TOP of an iteration (the previous exchange is closed:
+            every announced tool_call has its result) and again right after a
+            batch's tool results.  The notes are NOT added to
+            ``injected_notes`` — unlike guard notes they are real user words and
+            must survive in the persisted history, so the model still sees them
+            on the next turn.
+            """
+            if self._steering_source is None:
+                return
+            try:
+                messages_in = list(self._steering_source() or [])
+            except Exception:  # pragma: no cover - fail-open, never break a run
+                return
+            for raw in messages_in:
+                text = str(raw).strip()
+                if not text:
+                    continue
+                note = _USER_STEERING_NOTE.format(text=text)
+                current_messages.append({"role": "user", "content": note})
+                self._emit(
+                    KIND_GUARD_TRIGGERED,
+                    LAYER_LIFECYCLE,
+                    guard=GUARD_STEERING,
+                    iteration=iteration,
+                    note=note,
+                )
+
         for iteration in range(self.max_iterations):
             self._emit(
                 KIND_STEP_START,
@@ -1272,6 +1320,9 @@ class ToolLoopRunner:
                 iteration=iteration,
                 budget_remaining=self.max_iterations - iteration,
             )
+            # Mid-run steering: drain the user's inbox before asking the model
+            # anything, so guidance arriving during a tool batch lands here.
+            _drain_steering(iteration)
             # Progress guard: too many calls without any new progress.
             if calls_without_progress >= self.force_after_no_mutation:
                 no_progress_forced = True
@@ -2050,6 +2101,11 @@ class ToolLoopRunner:
             for _note in deferred_notes:
                 current_messages.append({"role": "user", "content": _note})
             deferred_notes.clear()
+            # Mid-run steering also lands here: the batch just closed, so this
+            # is a safe checkpoint.  Guidance arriving DURING a long tool batch
+            # reaches the model before its next decision instead of at the top
+            # of the following iteration.
+            _drain_steering(iteration)
 
             # NORMAL: print the round's evidence now that every call in the
             # batch has finished, in ANNOUNCED order (concurrent read-only

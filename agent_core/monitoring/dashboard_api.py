@@ -55,6 +55,10 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
             self._send_json(self._chat_models(params))
         elif path == "/api/autonomous/status":
             self._send_json(self._autonomous_status())
+        elif path == "/api/steering":
+            # Non-blocking probe of the mid-run steering inbox (see
+            # agent_core.steering): ``?drain=1`` empties it, plain GET counts.
+            self._send_json(self._steering_state(params))
         elif path == "/api/snapshot":
             self._send_json(self._snapshot())
         elif path == "/api/counters":
@@ -404,6 +408,33 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     #: A run-status heartbeat older than this (seconds) means the process is
     #: assumed dead even if it left ``running=true`` (e.g. it was killed).
     _AUTONOMOUS_STALE_SECONDS = 180
+
+    def _steering_state(self, params: Dict[str, list]) -> Dict[str, Any]:
+        """Report (and optionally drain) the live agent's steering inbox.
+
+        Read-only GET on purpose: pushing a steering message is done through
+        the chat surface, not this endpoint, so a page poll cannot inject text.
+        ``?drain=1`` empties the queue and returns the messages - for a
+        dashboard that wants to show what the running turn received.
+        """
+        agent = None
+        service = self._chat_service()
+        resolver = getattr(service, "_resolve_agent", None)
+        if callable(resolver):
+            try:
+                agent = resolver()
+            except Exception:  # a dead backend must not 500 a poll
+                agent = None
+        queue = getattr(agent, "_steering_queue", None) if agent else None
+        if queue is None:
+            return {"pending": 0, "messages": [], "dropped": 0}
+        drain = (params.get("drain") or [""])[0].lower() in ("1", "true", "yes")
+        messages = queue.drain() if drain else []
+        return {
+            "pending": queue.pending(),
+            "messages": messages,
+            "dropped": queue.dropped_count,
+        }
 
     def _autonomous_status(self) -> Dict[str, Any]:
         """Assemble the live autonomous-run state for the dashboard.

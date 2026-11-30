@@ -350,12 +350,18 @@ async def _run_chained_tool_loop(
             # catalog, Lemonade from its /models) so in-loop compaction
             # bounds the prompt to what this model can actually accept.
             _ctx_tokens = provider_context_limit(getattr(agent.llm, "_provider", None))
+            # Mid-run steering: hand the loop this agent's inbox so a message
+            # typed while the run is in flight reaches the model at the next
+            # safe checkpoint.  ``drain`` clears the queue, so it is passed as
+            # a bound method (never called during construction).
+            _steer = agent.steering_queue()
             loop = mod.ToolLoopRunner(
                 max_iterations=150,
                 display_mode=display_mode,
                 trace=trace_writer,
                 context_limit_tokens=_ctx_tokens,
                 emit_thinking=getattr(agent, "_emit_thinking", None),
+                steering_source=getattr(_steer, "drain", None),
             )
             final_text, final_messages = await loop.run(
                 messages=final_messages,

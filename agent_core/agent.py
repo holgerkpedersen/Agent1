@@ -550,6 +550,11 @@ class AgentCore:
         self._read_streak: int = 0
         self._delegating: bool = False
         self._active_subagents: set[str] = set()
+        #: Mid-run user steering inbox (see :mod:`agent_core.steering`).
+        #: Lazily created on first use by :meth:`steering_queue`; the tool loop
+        #: drains it at safe checkpoints so a message typed during a long run
+        #: reaches the model before its next decision.
+        self._steering_queue: Any = None
         #: Named SubAgents created via the ``create_subagent`` NLP tool or the
         #: ``subagent`` REPL command, keyed by name.  Declared HERE (not
         #: lazy-bootstrapped at each use site): PEP 526 forbids an annotated
@@ -576,6 +581,23 @@ class AgentCore:
         if _session_provider:
             _client_kwargs["provider_override"] = _session_provider
         self.llm = _agent_mod().LLMClient(**_client_kwargs)
+
+    def steering_queue(self) -> Any:
+        """Return this agent's mid-run steering inbox, creating it on first use.
+
+        The queue is the rendezvous between the REPL (which enqueues a message
+        typed while a run is in flight) and the tool loop (which drains it at
+        safe checkpoints).  Returns ``None`` only if the steering module cannot
+        be imported — callers must tolerate that and simply run unsteered.
+        """
+        if self._steering_queue is None:
+            try:
+                from agent_core.steering import SteeringQueue
+
+                self._steering_queue = SteeringQueue()
+            except Exception:  # pragma: no cover - fail-open
+                return None
+        return self._steering_queue
         try:
             _seamed = self.build_transport(self.llm)
             if _seamed is not self.llm._provider:

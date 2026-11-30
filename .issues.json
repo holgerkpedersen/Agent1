@@ -651,15 +651,16 @@
     "locations": [
       "kanban:34f9bc20e77341869f6817ed5057cb00"
     ],
-    "status": "open",
+    "status": "in-progress",
     "autonomy_level": 1,
-    "evidence": "To be able to correct an already sent prompt, by injecting prompts into an already running prompt, make sure the use can use the Escape Escape keypresses to get access to the user input, which should be entered as text from the chat, waiting for continuation of the previous prompt, where the entered text from the chat has been injected. \n\nThink about whether there should be access to the clipboard too. But never use the clipboard without showing the user a copy of the clipboard. And the user should be able to accept or undo the injection of clipboard.",
+    "evidence": "To be able to correct an already sent prompt, by injecting prompts into an already running prompt, make sure the use can use the Escape Escape keypresses to get access to the user input, which should be entered as text from the chat, waiting for continuation of the previous prompt, where the entered text from the chat has been injected. \n\nThink about whether there should be access to the clipboard too. But never use the clipboard without showing the user a copy of the clipboard. And the user should be able to accept or undo the injection of clipboard.\n[note] [work] Agent1 ran the card: ## Where this stands I have to be straight with you: I did **not** complete this task, and my investigation looped. Here is the honest state. ### What I actually verified in Agent1 (`C:\\Dev\\Agent1`) **The Kanban command exists and is wired in.** - `agent_core/commands/kanban_cmd.py` — `KanbanCommand`, name `\"kanban\"`, registered from `agent_core/cli/interactive.py:209-211`. - Subcommands I read...",
     "suggested_approach": "To be able to correct an already sent prompt, by injecting prompts into an already running prompt, make sure the use can use the Escape Escape keypresses to get access to the user input. \n\nThink about whether there should be access to the clipboard too. But never use the clipboard without showing the user a copy of the clipboard. And the user should be able to undo the injection. \n\nIf the prompt is injected, the current processing should get the injected prompt on next attempt to infer a prediction.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-11-17T11:49:22+00:00",
     "resolved_at": null,
-    "parent_card_id": "34f9bc20e77341869f6817ed5057cb00"
+    "parent_card_id": "34f9bc20e77341869f6817ed5057cb00",
+    "updated_at": "2026-11-29T23:18:29+00:00"
   },
   {
     "id": "iss-general-kanban_e8bdd37aa911459088778e2c0a5ac957",
