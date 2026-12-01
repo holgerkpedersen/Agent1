@@ -1,3 +1,15 @@
+## 2026-12-01 - test(launcher): `agent1.exe` must match `python agent.py` on workspace and interpreter
+
+**Change**: new `tests/test_launcher_parity_workspace.py` asserts what the native launcher was supposed to guarantee and nothing checked. Three probes, each run from the launcher's own folder (the double-click case, where `cwd != repo`): the launcher's `Workspace:` banner names the checkout, the launcher and `python agent.py` print the SAME workspace, and `--help` forwarding keeps exit code 0 with the same flag text in both. Both entry points get `--new-session` plus `--session-root` under `tmp_path`, so a probe never touches the operator's real sessions, and the workspace probes feed `quit` on stdin.
+
+**Reason**: the launcher only resolves an interpreter and a script and then spawns the child, so it can diverge in two ways that stay invisible until an agent works in the wrong place. It resolves its OWN `agent.py`, which would make the child adopt the launcher folder as its workspace and miss `C:\Dev\Agent1\.env` (different model chain, different tools); and `SearchPathW` picks `python.exe` off `PATH`, which need not be the interpreter the operator activated. Two probe rules were learned the hard way and are recorded in the module docstring: importing `agent_core` from a foreign cwd proves nothing, because `agent.py` performs the workspace bootstrap itself, so only a real process run shows the effective workspace; and `--list-sessions` exits BEFORE the `Workspace:` banner, so a workspace probe cannot use it.
+
+**Files**: `tests/test_launcher_parity_workspace.py` (new, 3 tests), `.decisions.json` (commit `ee58175` also records this test and the two autonomous writes).
+
+**Verification**: `python -m pytest tests/test_launcher_parity_workspace.py` -> `3 passed`. Together with the launcher shadow-space lane and `tests/test_agent_robustness.py` -> `45 passed` (3 + 4 + 38) in 16.90s.
+
+**Next**: these tests skip wherever `C:\Dev\Agent1EXe` is absent, which is CI, so nothing guards the launcher on a CI runner. The interpreter probe is also weaker than it looks: `PATH` python and `.venv` python are both 3.12.10 on this machine, so a version comparison cannot catch a switch — the test has to compare the printed workspace, which it does.
+
 ## 2026-12-01 - fix(metrics): the shared event beacon no longer swallows its own failures
 
 **Change**: `agent_core/monitoring/metrics_file.py` keeps its never-raise contract but stopped hiding the failures behind it. Three `except Exception` blocks that ended in a bare `pass`/`continue` now log a `WARNING` with `exc_info=True` and the metric they were handling: `append_event` (the write path), `make_event_tailer`'s `tail` callback (the dashboard's refresh path) and the per-event dispatch inside `replay_new_events` (the collector seam). A module logger (`logging.getLogger(__name__)`) was added. Two paths deliberately stay silent — the `OSError` on reading an absent event file (an expected first-run state, not a defect) and an unparseable line (corrupt data, not a broken seam).
@@ -21,6 +33,42 @@
 **Verification**: red/green proof — with only `harnessfix/scoring.py` stashed (tests kept), `test_record_token_histograms_broken_collector_warns` -> **1 failed** on `assert [] == ['WARNING']`; with the fix restored the same two tests -> **2 passed**. `tests/test_dashboard_tokens.py` -> `17 passed` (15 existing + 2 new). Caller surface `python -m pytest tests -k "plan_finish"` -> `24 passed, 5864 deselected`. Ruff on both changed files -> `All checks passed!`. The second new test is the guard against the opposite failure: a token-less run must stay silent, so the fix cannot turn every legitimate empty case into a WARNING. NOT run this session: the full suite.
 
 **Next**: `agent_core/monitoring/*` may hold the same shape — helpers whose `except Exception: return <empty>` cannot distinguish a broken seam from an empty result. `dashboard_api.py:765` already reasons about empty histograms, but that is the read path, not a swallowed write.
+
+## 2026-12-01 - docs(kg): regenerate the diagram snapshots after the kanban archiving
+
+**Change**: regenerated `docs/kg-diagram.txt` and `docs/kg-diagram-compact.txt` at the authoring width (`--width 68`, `--compact` for the second), 185 and 165 lines. The graph is the 39-entry curated seed again: the four over-long `facts/kanban-*` entries now live in `docs/kanban-notes.md`, where the graph keeps a one-line pointer. No source file changed.
+
+**Reason**: the snapshots still showed 43 entries and tipped `test_docs_snapshots_are_current`, so the new `--check` guard fired on a real drift rather than an imagined one. `agent_memory.json` is untracked, so only the snapshots are versioned; a snapshot that lags the graph it depicts is worse than no snapshot, because a reader cannot tell a stale diagram from a current one.
+
+**Files**: `docs/kg-diagram.txt`, `docs/kg-diagram-compact.txt`.
+
+**Verification**: `tests/test_kg_diagram.py` + `tests/test_kg_seed.py` -> `71 passed`. Re-confirmed this session at the pinned width: `python scripts/kg_diagram.py --width 68 --check docs/kg-diagram.txt` -> `up to date: docs\kg-diagram.txt (184 lines)`, and with `--compact` -> `up to date: docs\kg-diagram-compact.txt (164 lines)`. Re-rendering at a wrong width (`--width 72`) makes them differ only in the machine-specific `source:` line, which `_comparable` already normalises — that was checked against the committed copies and they verify clean.
+
+**Next**: nothing in CI runs `--check`, because the expected value would be the developer's own untracked memory file. A committed fixture graph is what the check would need there.
+
+## 2026-12-01 - test(launcher): pin the 32-byte shadow space that crashed agent1.exe
+
+**Change**: new `tests/test_launcher_shadow_space.py` parses `C:\Dev\Agent1EXe\agent1.asm` and pins the calling convention: every proc that calls out to WinAPI reserves at least 32 bytes of shadow space (four tests — a general prologue sweep, the three regressed procs by name, the error path exiting 127 instead of faulting, and `--help` parity with `agent.py`).
+
+**Reason**: `path_exists`, `build_agent_path` and `print_err` reserved only `sub rsp, 8`. The callee then homed its 5th argument (`lpOverlapped = 0`) straight onto the caller's saved return address, so `ret` jumped to `0x0` — `code c0000005`, attempting to execute `0000000000000000`. The defect is invisible in review and only reproduces at runtime, which is why it needed a structural test rather than another manual run.
+
+**Files**: `tests/test_launcher_shadow_space.py` (new, 4 tests).
+
+**Verification**: `python -m pytest tests/test_launcher_shadow_space.py` -> `4 passed`; with the parity lane and `tests/test_agent_robustness.py` -> `45 passed` in 16.90s.
+
+**Next**: every test here skips when the launcher checkout is absent, so CI never exercises it. The `.asm` parser is also deliberately shallow (`PROC`/`ENDP` + `sub rsp`); a proc that reserves space in several steps would need its own rule.
+
+## 2026-12-01 - fix(kg): do not resurrect an out-of-band prune on save
+
+**Change**: `agent_core/memory/persistence._merge_kg_section` no longer only ADDS. An entry that is in the session, is in the load-time `baseline`, and is unchanged since the load is now dropped when it is absent on disk — the session saw it and did not touch it, so the removal was someone else's decision (`scripts/seed_kg.py --force --prune`) and must stand. A session edit bumps `ts` and keeps the entry, and an entry added after the load is not in `baseline` at all. The same rule covers a whole section that vanished on disk. `scripts/seed_kg.py` updated the `_save_memory` pointer, which described the old add-only merge.
+
+**Reason**: a session that started before the prune still held the removed entries and wrote them straight back on its next save, silently undoing the prune — the exact case the previous merge fix left open. The baseline is what makes the decision safe: it is the only thing that distinguishes "the session deleted this on purpose" from "another process deleted it while this session held a stale copy".
+
+**Files**: `agent_core/memory/persistence.py`, `scripts/seed_kg.py`, `tests/test_agent_robustness.py` (3 regression tests: the prune itself, an edit-after-prune entry, and a removed section).
+
+**Verification**: `python -m pytest tests/test_agent_robustness.py` -> `38 passed` (3 new); combined with the two launcher lanes -> `45 passed` in 16.90s.
+
+**Next**: the rule reads timestamps, so an entry edited out of band to the SAME `ts` (hand-edited JSON, no timestamp bump) is still treated as untouched and will be dropped. Nothing currently writes the graph without stamping.
 
 ## 2026-12-01 - feat(kg): `scripts/kg_diagram.py --check` fails on a stale snapshot
 

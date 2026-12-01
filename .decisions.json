@@ -7662,5 +7662,41 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "368",
+    "date": "2026-12-01T21:39:48+00:00",
+    "title": "Delete entries.",
+    "context": "284:**Reason**: `_save_memory` rewrites the WHOLE `knowledge_graph` key from the agent's in-memory dict on every turn, and the agent loads that dict once at startup.",
+    "decision": "run removed entries. without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "369",
+    "date": "2026-12-01T21:41:03+00:00",
+    "title": "Change section.",
+    "context": "commit 9c891115ccbdce0c595b3f13a36d94f242567638 Author: Holger <holgerkpedersen@gmail.com> Date: Tue Dec 1 20:06:12 2026 +0100 fix(kg): do not resurrect an out-of-band prune on save _merge_kg_section",
+    "decision": "run modified section. without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
