@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import time
@@ -11,8 +12,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
+from . import seams
 from .metrics_collector import MetricsCollector
 from .types import AlertEvent, AlertRule
+
+logger = logging.getLogger(__name__)
 
 
 class DashboardAPIHandler(BaseHTTPRequestHandler):
@@ -27,6 +31,11 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     _base_dir: str = os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
+    #: Seam warnings are DE-DUPLICATED by ``.seams.warn_once``: most endpoints
+    #: here are polled (the dashboard refreshes every few seconds), so logging
+    #: every occurrence of a persistently broken optional seam would bury the
+    #: rest of the log.  A seam warns on its first failure, and a later success
+    #: clears the latch so a recovered-then-broken seam is reported again.
 
     def do_GET(self) -> None:
         try:
@@ -565,7 +574,15 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
             )
             if out.returncode == 0:
                 recent_commits = [ln for ln in out.stdout.splitlines() if ln.strip()]
-        except Exception:
+                seams.seam_ok("git-log")
+        except Exception as exc:
+            # A missing/failing git binary degrades the panel to no commits, so
+            # the request still succeeds — but silently returning [] makes an
+            # unreachable repo indistinguishable from "no commits", which is
+            # the ambiguity the metrics fix in harnessfix.scoring removed.
+            seams.warn_once(
+                logger, "git-log", "git log unavailable for recent commits", exc
+            )
             recent_commits = []
 
         # Wiki knowledge state (WikiSkill layer 2). Fail-open: absent/corrupt
@@ -579,8 +596,12 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
                 # Fall back to the repo-root wiki (module-level default).
                 wiki_path = None
             wiki_stats = _wiki_stats(path=Path(wiki_path) if wiki_path else None) or {}
-        except Exception:
-            pass
+            seams.seam_ok("wiki")
+        except Exception as exc:
+            # "wiki is empty" and "the wiki seam is broken" both produced {},
+            # so a broken import or a corrupt line looked like a fresh install.
+            seams.warn_once(logger, "wiki", "wiki stats unavailable", exc)
+            wiki_stats = {}
 
         return {
             "status": status,
@@ -718,8 +739,19 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
             return
         try:
             fn(self._collector)
-        except Exception:
-            pass  # metrics must never break request handling
+            seams.seam_ok("refresh")
+        except Exception as exc:
+            # This is the most consequential of the swallowed seams in this
+            # handler: the hook is what pulls cross-process events into the
+            # collector, so a broken hook means every metric panel silently
+            # serves STALE data with nothing anywhere saying so. Warn instead
+            # of ``pass`` (once per distinct failure — this runs per request).
+            seams.warn_once(
+                logger,
+                "refresh",
+                "metrics refresh hook failed; panels may be stale",
+                exc,
+            )
 
     def _snapshot(self) -> Dict[str, Any]:
         if self._collector is None:

@@ -46,6 +46,8 @@ import logging
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
+from .seams import seam_ok, warn_once
+
 logger = logging.getLogger(__name__)
 
 #: Longest single user message accepted (characters).
@@ -487,7 +489,18 @@ class AgentTurnRunner:
                     pt = getattr(metrics, "prompt_tokens", 0)
                     ct = getattr(metrics, "completion_tokens", 0)
                     tokens = f"{pt} in / {ct} out"
-            except Exception:
+                seam_ok("chat-thinking")
+            except Exception as exc:
+                # Empty ``thinking``/``tokens`` is a normal answer (the provider
+                # exposes no chain-of-thought), so this stays fail-open — but a
+                # broken attribute path produced the SAME empty strings, making
+                # the two indistinguishable. Warn once per distinct failure.
+                warn_once(
+                    logger,
+                    "chat-thinking",
+                    "reasoning/token capture failed for the dashboard reply",
+                    exc,
+                )
                 thinking = ""
                 tokens = ""
             if error:
@@ -589,8 +602,17 @@ class AgentTurnRunner:
                             pt = getattr(metrics, "prompt_tokens", 0)
                             ct = getattr(metrics, "completion_tokens", 0)
                             tokens = f"{pt} in / {ct} out"
-                    except Exception:
-                        pass
+                        seam_ok("chat-thinking-stream")
+                    except Exception as exc:
+                        # Same ambiguity as the non-streaming path: an absent
+                        # chain-of-thought and a broken attribute path both
+                        # yield "". Warn once so a real break is visible.
+                        warn_once(
+                            logger,
+                            "chat-thinking-stream",
+                            "reasoning/token capture failed for the streamed reply",
+                            exc,
+                        )
                     result_holder["answer"] = answer
                     result_holder["error"] = str(error) if error else None
                     result_holder["thinking"] = thinking
@@ -602,8 +624,17 @@ class AgentTurnRunner:
                     try:
                         if agent is not None:
                             setattr(agent, "_emit_thinking", None)
-                    except Exception:
-                        pass
+                            seam_ok("chat-emit-cleanup")
+                    except Exception as exc:
+                        # Leaving the hook attached makes a LATER turn emit into
+                        # this turn's (now dead) queue — a cross-turn leak with
+                        # no visible symptom. Best-effort must not be silent.
+                        warn_once(
+                            logger,
+                            "chat-emit-cleanup",
+                            "could not detach the streaming thinking hook",
+                            exc,
+                        )
                     q.put(("done", None))
 
         thread = threading.Thread(
