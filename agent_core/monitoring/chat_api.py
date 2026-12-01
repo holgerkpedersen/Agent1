@@ -555,7 +555,19 @@ class AgentTurnRunner:
             from agent_core.commands.slash import run_slash
 
             offline = run_slash(agent, message)
-        except Exception:
+            seam_ok("stream-slash")
+        except Exception as exc:
+            # ``None`` here means "not an offline command", so a BROKEN offline
+            # path was indistinguishable from a plain message: ``/help`` would
+            # silently fall through to the model, which invents an answer --
+            # the exact failure the offline path exists to prevent. Fail-open
+            # still (the turn runs), but never silent.
+            warn_once(
+                logger,
+                "stream-slash",
+                "offline slash resolution failed; falling back to the model",
+                exc,
+            )
             offline = None
         if offline is not None:
             if offline.get("ok"):

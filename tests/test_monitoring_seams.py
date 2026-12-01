@@ -202,3 +202,86 @@ def test_autonomous_status_git_failure_warns_and_degrades(
     messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert any("git log unavailable" in m for m in messages)
     assert any("FileNotFoundError" in m for m in messages)
+
+
+class _StreamFakeAgent:
+    """Minimal ``Agent`` for the streaming transport: one turn, one answer."""
+
+    model_name = "fake/stream-agent"
+
+    def __init__(self) -> None:
+        self.turns: list[str] = []
+        self._last_turn_answer = ""
+        self._last_turn_error = None
+
+    async def chat_nlp(self, user_input, images=None):
+        self.turns.append(user_input)
+        self._last_turn_answer = "the MODEL answered /help itself"
+
+    def clear_history(self) -> None:
+        pass
+
+
+def test_stream_slash_failure_warns_instead_of_falling_through(
+    monkeypatch, caplog
+) -> None:
+    """A BROKEN offline-slash path must warn, not masquerade as a plain message.
+
+    ``AgentTurnRunner.stream`` uses ``offline = None`` to mean "this is not an
+    offline command", so a failing ``run_slash`` produced the SAME value: the
+    slash text fell through to the model, which invents an answer — exactly the
+    failure the offline path exists to prevent. Fail-open is kept (the turn
+    still runs), but the two cases must be distinguishable in the log.
+    """
+    import agent_core.commands.slash as slash_mod
+    from agent_core.monitoring.chat_api import AgentTurnRunner
+
+    def _boom(agent, message):
+        raise RuntimeError("slash registry is broken")
+
+    monkeypatch.setattr(slash_mod, "run_slash", _boom)
+
+    agent = _StreamFakeAgent()
+    with caplog.at_level(logging.WARNING):
+        events = list(AgentTurnRunner(agent=agent).stream("/help"))
+        events = list(AgentTurnRunner(agent=agent).stream("/help"))
+
+    # Fail-open: the request is served, the turn reaches the model.
+    assert events, "the stream must still emit events"
+    assert agent.turns == ["/help", "/help"]
+
+    # Visible, and only once: this seam runs per message, so a persistent
+    # defect must not emit a line per chat message.
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "offline slash resolution failed" in message
+    assert "falling back to the model" in message
+    assert "RuntimeError: slash registry is broken" in message
+    assert warnings[0].exc_info is not None
+
+
+def test_stream_slash_success_clears_the_latch(monkeypatch, caplog) -> None:
+    """A recovering offline path must re-arm the warning for a later failure."""
+    import agent_core.commands.slash as slash_mod
+    from agent_core.monitoring.chat_api import AgentTurnRunner
+
+    state = {"broken": True}
+
+    def _flaky(agent, message):
+        if state["broken"]:
+            raise RuntimeError("slash registry is broken")
+        return None  # a working seam that simply is not an offline command
+
+    monkeypatch.setattr(slash_mod, "run_slash", _flaky)
+
+    agent = _StreamFakeAgent()
+    with caplog.at_level(logging.WARNING):
+        list(AgentTurnRunner(agent=agent).stream("/help"))  # warns
+        state["broken"] = False
+        list(AgentTurnRunner(agent=agent).stream("/help"))  # recovers
+        state["broken"] = True
+        list(AgentTurnRunner(agent=agent).stream("/help"))  # warns again
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 2
