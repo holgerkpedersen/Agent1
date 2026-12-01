@@ -8,7 +8,9 @@ from any other session in this workspace instead of an always-empty view.
 
 Design notes:
 - Append-only, one JSON object per line: crash-safe and multi-process safe.
-- Every failure is swallowed: metrics must never break the agent or serving.
+- No failure is fatal: metrics must never break the agent or serving.  A failed
+  write is logged at WARNING (with its traceback) rather than swallowed, so a
+  broken write path is visible instead of looking like "there was no activity".
 - Lines carry ``pid`` so combined REPL+dashboard processes don't double-count
   their own writes (they already went into the in-process collector).
 """
@@ -16,10 +18,13 @@ Design notes:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict
+
+logger = logging.getLogger(__name__)
 
 #: Shared event file lives at the repository root so every session — however
 #: it is launched — reads and writes the same log regardless of cwd.
@@ -47,8 +52,18 @@ def append_event(kind: str, name: str, value: float) -> None:
         )
         with open(default_events_path(), "a", encoding="utf-8") as f:
             f.write(line)
-    except Exception:
-        pass
+    except Exception:  # metrics must never break the agent
+        # Swallowing this is what makes a broken write path invisible: the
+        # caller cannot tell "appended" from "discarded", and the dashboard
+        # then looks like a quiet workspace rather than a broken beacon.
+        # Keep the no-raise contract, but leave a trace.
+        logger.warning(
+            "metrics event dropped (kind=%s name=%s): could not append to %s",
+            kind,
+            name,
+            default_events_path(),
+            exc_info=True,
+        )
 
 
 def replay_new_events(collector: Any, path: Path, offset: int) -> int:
@@ -92,7 +107,16 @@ def replay_new_events(collector: Any, path: Path, offset: int) -> int:
                 collector.set_gauge(name, float(value))
             elif kind == "histogram":
                 collector.record_histogram(name, float(value))
-        except Exception:
+        except Exception:  # one bad event must not stop the replay
+            # A broken collector method is NOT the same thing as a malformed
+            # line: this is the seam failing, so it gets a trace instead of a
+            # silent skip that would look like "that metric never arrived".
+            logger.warning(
+                "metrics event not replayed (kind=%s name=%s)",
+                kind,
+                name,
+                exc_info=True,
+            )
             continue
     return offset + len(complete)
 
@@ -102,7 +126,8 @@ def make_event_tailer(path: Path | None = None) -> Callable[[Any], None]:
 
     The returned callable receives the server's collector, tails new events
     from the shared file (byte 0 on first call → full history on first poll),
-    and swallows all failures.
+    and never raises.  A failure is logged at WARNING instead of being
+    swallowed, so a dead tailer does not pass for a quiet workspace.
     """
     target = Path(path) if path is not None else default_events_path()
     state = {"offset": 0}
@@ -112,8 +137,12 @@ def make_event_tailer(path: Path | None = None) -> Callable[[Any], None]:
         try:
             with lock:
                 state["offset"] = replay_new_events(collector, target, state["offset"])
-        except Exception:
-            pass  # metrics must never break request handling
+        except Exception:  # metrics must never break request handling
+            logger.warning(
+                "metrics tailer failed for %s; dashboard may miss events",
+                target,
+                exc_info=True,
+            )
 
     return tail
 
