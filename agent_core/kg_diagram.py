@@ -191,7 +191,7 @@ def render(
 ) -> str:
     """Render *graph* as a UTF-8 tree diagram.
 
-    Sections are headers (``▸ facts  (23)``); each entry is a node holding its
+    Sections are headers (``► facts  (23)``); each entry is a node holding its
     value (wrapped at *width*) and its timestamp, or — with *compact* — the
     value on the same line, which keeps a large graph skimmable.
     """
