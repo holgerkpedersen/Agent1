@@ -1,3 +1,15 @@
+## 2026-12-01 - docs(kg): regenerate the stored diagram snapshots
+
+**Change**: regenerated `docs/kg-diagram.txt` and `docs/kg-diagram-compact.txt` with the authoring flags `--width 68` (and `--compact` for the second), 225 and 220 lines. No source file changed: `agent_core/kg_diagram.py`, `scripts/kg_diagram.py` and `kg diagram` are untouched.
+
+**Reason**: both are generated snapshots of the live graph, and they had drifted — they still said `4 sections, 39 entries` while `agent_memory.json` now holds 43 (the four `kanban-*` facts added on 2026-11-29 were missing). A snapshot that silently lags the graph it depicts is worse than no snapshot, because a reader cannot tell a stale diagram from a current one.
+
+**Files**: `docs/kg-diagram.txt`, `docs/kg-diagram-compact.txt`, `CHANGES.md`.
+
+**Verification**: both files now compare byte-identical to a fresh `render(load_graph(memory_path()))` and `render(..., compact=True)` — checked with a script, not by eye — at `43` entries over `4` sections. `tests/test_text_policy.py` -> `35 passed` (the repo-wide `scan_tree` covers both docs, so the box glyphs stay on the allow-list); `tests/test_kg_diagram.py` -> `14 passed`; `tests/test_doc_paths.py` -> `19 passed`. Earlier this session the same renderer was exercised for the request itself: `python scripts/kg_diagram.py --out %TEMP%\kg_now.txt` -> 11718 bytes, 219 lines, no BOM, 2420 non-ASCII bytes, glyph set `{U+00B7, U+2500, U+2502, U+2514, U+251C, U+25BA}`, read back with `utf-8` and no error.
+
+**Next**: nothing pins these snapshots to the graph, so they will drift again on the next `kg add`. A `--check` flag on `scripts/kg_diagram.py` — render and compare, non-zero on difference — would make the staleness a step rather than an observation. It is not a pytest assertion, because the expected value would be the developer's own memory file, which the suite does not own.
+
 ## 2026-12-01 - feat(kg): the knowledge graph renders as a UTF-8 tree diagram
 
 **Change**: new `agent_core/kg_diagram.py` turns the stored `knowledge_graph` mapping into box-drawing text: `render(graph)` prints the whole graph, `render_section(graph, section)` one section, and `render_entries` the `(key, raw)` pairs of a section; `load_graph(path)` / `memory_path(session)` read the mapping out of a session's `agent_memory.json`. New `scripts/kg_diagram.py` is the standalone CLI over that module (`--width`, `--compact`, `--clip`, `--session`, `--out`), and `kg diagram [section]` (`agent_core/commands/kg_cmd.py:_diagram`, dispatched from `execute`) renders the LIVE in-memory graph from the REPL. `kg_cmd.SECTIONS` moved into `agent_core/kg_diagram.py` and is re-exported, so the renderer, the command and `agent_core/prompts/context_blocks.py` share one tuple. `README.md` gained the `kg diagram` command-table row, `USAGE.md` a worked transcript plus the CLI notes, and `docs/kg-diagram.txt` / `docs/kg-diagram-compact.txt` are generated snapshots of the current graph.
