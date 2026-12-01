@@ -42,7 +42,9 @@
 
 **Files**: `docs/kg-diagram.txt`, `docs/kg-diagram-compact.txt`.
 
-**Verification**: `tests/test_kg_diagram.py` + `tests/test_kg_seed.py` -> `71 passed`. Re-confirmed this session at the pinned width: `python scripts/kg_diagram.py --width 68 --check docs/kg-diagram.txt` -> `up to date: docs\kg-diagram.txt (184 lines)`, and with `--compact` -> `up to date: docs\kg-diagram-compact.txt (164 lines)`. Re-rendering at a wrong width (`--width 72`) makes them differ only in the machine-specific `source:` line, which `_comparable` already normalises — that was checked against the committed copies and they verify clean.
+**Verification**: `tests/test_kg_diagram.py` + `tests/test_kg_seed.py` -> `71 passed`. Re-confirmed at the pinned width: `python scripts/kg_diagram.py --width 68 --check docs/kg-diagram.txt` -> `up to date: docs\kg-diagram.txt (184 lines)`, and with `--compact` -> `up to date: docs\kg-diagram-compact.txt (164 lines)`. The two counts are the post-`_comparable` numbers; the files themselves hold 185 and 165 physical lines, because `_comparable` drops the `source:` line that the `--check` message does not count.
+
+The width is part of the contract, not a formatting detail: `_comparable` normalises only CRLF, trailing blanks and the machine-specific `source:` line, so a snapshot must be checked at the width it was authored with. Rendering `docs/kg-diagram.txt` at the CLI default `--width 72` produces 179 lines against the committed 185 and differs on **113** of them, so the guard fails — correctly. `--width 68` is therefore the pinned authoring width for both snapshots, and a future regeneration that omits it will trip `test_docs_snapshots_are_current`.
 
 **Next**: nothing in CI runs `--check`, because the expected value would be the developer's own untracked memory file. A committed fixture graph is what the check would need there.
 
