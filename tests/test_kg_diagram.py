@@ -153,3 +153,126 @@ def test_cli_main_section_flag_matches_render_section(tmp_path: Path, capsys) ->
     cli.main(["--json", str(mem), "--section", "facts"])
     out = capsys.readouterr().out
     assert out.strip() == render_section(GRAPH, "facts")
+
+
+# --- --check: fail when a stored snapshot has drifted from the live graph -----
+
+
+def _write_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """Write a memory file and a snapshot that matches it exactly."""
+    mem = tmp_path / "agent_memory.json"
+    mem.write_text(json.dumps({"knowledge_graph": GRAPH}), encoding="utf-8")
+    snap = tmp_path / "diagram.txt"
+    assert cli.main(["--json", str(mem), "--width", "60", "--out", str(snap)]) == 0
+    return mem, snap
+
+
+def test_cli_check_passes_when_snapshot_is_current(tmp_path: Path) -> None:
+    mem, snap = _write_pair(tmp_path)
+    assert cli.main(["--json", str(mem), "--width", "60", "--check", str(snap)]) == 0
+
+
+def test_cli_check_fails_when_graph_gained_an_entry(tmp_path: Path, capsys) -> None:
+    """The real drift: a new 'kg add' makes the stored snapshot stale."""
+    mem, snap = _write_pair(tmp_path)
+    grown = dict(GRAPH, facts=dict(GRAPH["facts"], two={"value": "new", "ts": ""}))
+    mem.write_text(json.dumps({"knowledge_graph": grown}), encoding="utf-8")
+
+    assert cli.main(["--json", str(mem), "--width", "60", "--check", str(snap)]) == 1
+    err = capsys.readouterr().err
+    assert "stale" in err
+    # The first differing line is the summary, which carries the entry count.
+    assert "5 entries" in err and "4 entries" in err
+    assert "Regenerate" in err, "the report must say how to fix the drift"
+
+
+def test_cli_check_fails_when_snapshot_is_missing(tmp_path: Path, capsys) -> None:
+    mem, _ = _write_pair(tmp_path)
+    missing = tmp_path / "absent.txt"
+    assert cli.main(["--json", str(mem), "--check", str(missing)]) == 1
+    assert "missing" in capsys.readouterr().err
+
+
+def test_cli_check_tolerates_crlf_snapshots(tmp_path: Path) -> None:
+    """A Windows checkout stores CRLF; that is not drift."""
+    mem, snap = _write_pair(tmp_path)
+    snap.write_bytes(snap.read_bytes().replace(b"\r\n", b"\n"))
+    assert cli.main(["--json", str(mem), "--width", "60", "--check", str(snap)]) == 0
+    snap.write_bytes(snap.read_bytes().replace(b"\n", b"\r\n"))
+    assert cli.main(["--json", str(mem), "--width", "60", "--check", str(snap)]) == 0
+
+
+def test_cli_check_ignores_the_absolute_source_line(tmp_path: Path) -> None:
+    """The source line names a machine-specific path, so it is not drift."""
+    mem, snap = _write_pair(tmp_path)
+    text = snap.read_text(encoding="utf-8")
+    assert "source: " in text
+    snap.write_text(
+        "\n".join(
+            "source: D:\\somewhere\\else\\agent_memory.json"
+            if row.startswith("source: ")
+            else row
+            for row in text.splitlines()
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert cli.main(["--json", str(mem), "--width", "60", "--check", str(snap)]) == 0
+
+
+def test_cli_check_hint_repeats_the_exact_flags(tmp_path: Path, capsys) -> None:
+    """The hint must be the command that reproduces the snapshot, not a guess.
+
+    The width cannot be recovered from a snapshot (one long unbreakable token
+    overruns it), so the hint echoes the flags of this run.
+    """
+    mem, snap = _write_pair(tmp_path)
+    grown = dict(GRAPH, facts=dict(GRAPH["facts"], two={"value": "new", "ts": ""}))
+    mem.write_text(json.dumps({"knowledge_graph": grown}), encoding="utf-8")
+
+    assert (
+        cli.main(
+            ["--json", str(mem), "--width", "60", "--clip", "40", "--check", str(snap)]
+        )
+        == 1
+    )
+    err = capsys.readouterr().err
+    hint = next(row for row in err.splitlines() if "Regenerate" in row)
+    assert "--width 60" in hint
+    assert "--clip 40" in hint
+    assert f"--out {snap}" in hint
+    assert str(mem) in hint
+
+
+# --- the snapshots in docs/ are committed evidence, so they must not drift ----
+
+
+def test_docs_snapshots_are_current() -> None:
+    """``docs/kg-diagram*.txt`` must match the live graph, line for line.
+
+    Reads the repo-root ``agent_memory.json`` directly: the autouse conftest
+    fixture redirects ``AGENT_MEMORY_JSON_PATH`` into ``tmp_path``, so
+    ``memory_path()`` would point at an empty temp file here.  The memory file
+    is not tracked by git, so this guard only has teeth in a developer
+    workspace that recorded a graph; elsewhere it skips.
+    """
+    import pytest
+
+    live = ROOT / "agent_memory.json"
+    if not live.exists():
+        pytest.skip("agent_memory.json is not present (untracked runtime state)")
+    if not load_graph(live):
+        pytest.skip("no knowledge graph recorded in this workspace")
+
+    for name, compact in (("kg-diagram.txt", False), ("kg-diagram-compact.txt", True)):
+        snapshot = ROOT / "docs" / name
+        if not snapshot.exists():
+            pytest.skip(f"{snapshot} is not present")
+        # Reuse the CLI's own comparison, so this test cannot drift from it.
+        assert (
+            cli.main(
+                ["--json", str(live), "--width", "68", "--check", str(snapshot)]
+                + (["--compact"] if compact else [])
+            )
+            == 0
+        ), f"{name} has drifted from the knowledge graph"

@@ -786,6 +786,21 @@ long values at `--width` columns (default 72), `--compact` clips each value to
 one line, and `--out <file>` writes the diagram as UTF-8 instead of printing
 it.
 
+`--check <file>` compares the live graph with a stored snapshot instead of
+printing, and exits non-zero when they differ, so a stale committed diagram
+fails a check rather than waiting to be noticed:
+
+```
+python scripts/kg_diagram.py --width 68 --check docs/kg-diagram.txt
+python scripts/kg_diagram.py --width 68 --compact --check docs/kg-diagram-compact.txt
+```
+
+The comparison ignores line endings and the machine-specific `source:` line,
+so a snapshot committed from one checkout verifies in another. Reproduce the
+authoring flags exactly: the width cannot be read back from a snapshot. A
+stale report names the first differing line and prints the command that
+regenerates the file with `--out`.
+
 Knowledge-graph entries are stored in `agent_memory.json` under the
 `knowledge_graph` key with schema `{section: {key: {"value", "ts"}}}` —
 the four sections are `facts`, `files`, `tags`, and `symbols`. Every `kg`

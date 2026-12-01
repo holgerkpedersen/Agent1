@@ -1,3 +1,15 @@
+## 2026-12-01 - feat(kg): `scripts/kg_diagram.py --check` fails on a stale snapshot
+
+**Change**: `scripts/kg_diagram.py` gained `--check FILE`, which renders the live graph, compares it with a stored snapshot and exits non-zero when they differ, instead of printing. `_comparable` normalises both sides — CRLF of a Windows checkout, trailing blank lines, and the machine-specific `source:` line are dropped — so a snapshot committed on one machine verifies on another; `_first_difference` reports the first differing line and `_regenerate_hint` prints the command that recreates the file with `--out`, built from this run's own flags because the width cannot be recovered from a snapshot. The comparison runs before the `--out` writer, so a drifted snapshot is never overwritten by the check. `USAGE.md` documents the flag with the exact commands for both committed snapshots.
+
+**Reason**: the previous entry's own `Next` asked for this. The two `docs/kg-diagram*.txt` snapshots had already drifted once (39 entries against 43) and nothing pinned them to the graph, so staleness was an observation someone had to make rather than a step that fails. `tests/test_kg_diagram.py::test_docs_snapshots_are_current` now reuses the CLI's own comparison against the repo-root `agent_memory.json`, so the test cannot disagree with the flag it guards; it skips where that untracked file is absent, which keeps CI green.
+
+**Files**: `scripts/kg_diagram.py`, `tests/test_kg_diagram.py`, `USAGE.md`, `CHANGES.md`.
+
+**Verification**: `tests/test_kg_diagram.py` -> `21 passed` (7 new); `tests/test_text_policy.py tests/test_doc_paths.py tests/test_kg_diagram.py tests/test_kg_command.py -q --no-cov` -> `92 passed`. Both snapshots verify for real: `python scripts/kg_diagram.py --width 68 --check docs/kg-diagram.txt` -> `up to date: docs\kg-diagram.txt (224 lines)`, and the same with `--compact` -> `up to date: docs\kg-diagram-compact.txt (219 lines)`. `python -m ruff check scripts/kg_diagram.py tests/test_kg_diagram.py` -> `All checks passed!`.
+
+**Next**: CI still does not run `--check`, because the snapshots follow the developer's own memory file and `agent_memory.json` is untracked. Making the diagrams reproducible on CI would need a committed fixture graph for the check to read.
+
 ## 2026-12-01 - docs(kg): regenerate the stored diagram snapshots
 
 **Change**: regenerated `docs/kg-diagram.txt` and `docs/kg-diagram-compact.txt` with the authoring flags `--width 68` (and `--compact` for the second), 225 and 220 lines. No source file changed: `agent_core/kg_diagram.py`, `scripts/kg_diagram.py` and `kg diagram` are untouched.
