@@ -244,8 +244,8 @@ SEED: dict[str, dict[str, Any]] = {
             "interactive.py (~241)."
         ),
         "_save_memory": (
-            "persistence.py (~336): persists stores atomically; merges the KG "
-            "per entry so a seeded entry survives."
+            "persistence.py (~360): persists atomically; merges the KG per "
+            "entry; an out-of-band prune stays pruned."
         ),
         "clear_history": (
             "persistence.py (~81): clears history, chat, files read, knowledge "

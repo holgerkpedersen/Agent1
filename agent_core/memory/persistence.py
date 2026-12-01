@@ -271,6 +271,12 @@ def _merge_kg_section(
       baseline is what distinguishes this from the next case.
     * Only on disk and not in ``baseline`` — written out of band after this
       session started, so it is kept.
+    * Only in the session, in ``baseline``, and unchanged since the load — the
+      session saw it and did not touch it, so the removal is someone else's
+      decision (``scripts/seed_kg.py --prune``) and the entry is dropped.  The
+      session therefore never resurrects an entry that was pruned underneath
+      it.  A session edit bumps ``ts``, which keeps it, and an entry added
+      after the load is not in ``baseline`` at all.
     """
     merged = dict(live)
     for key, disk_entry in persisted.items():
@@ -281,6 +287,10 @@ def _merge_kg_section(
             continue
         if key not in baseline:
             merged[key] = disk_entry
+    for key in [k for k in merged if k not in persisted]:
+        live_ts, base_ts = _kg_ts(merged[key]), _kg_ts(baseline.get(key))
+        if key in baseline and live_ts is not None and live_ts == base_ts:
+            del merged[key]  # unchanged since the load, absent on disk: pruned
     return merged
 
 
@@ -292,7 +302,10 @@ def _kg_snapshot(agent: "Agent", memory_path: str) -> Any:
     out-of-band write (``scripts/seed_kg.py``, ``kg add`` in another session)
     would write back its stale view and silently discard those entries.  The
     snapshot is therefore merged with what is on disk, entry by entry — see
-    :func:`_merge_kg_section` for the three cases.  An empty in-memory graph
+    :func:`_merge_kg_section` for the cases, which include a prune performed
+    out of band (``scripts/seed_kg.py --force --prune``) staying pruned
+    instead of being written back from this session's stale copy.  An empty
+    in-memory graph
     keeps the on-disk graph wholesale and says so, because such a session
     holds no evidence about any entry.
 
@@ -326,7 +339,11 @@ def _kg_snapshot(agent: "Agent", memory_path: str) -> Any:
         base_sec = _as_entries(baseline.get(section))
         disk_sec = _as_entries(persisted.get(section))
         if not disk_sec:
-            if live_sec:
+            # A whole section went missing on disk: nothing left to merge
+            # against.  An untouched copy is resumed only with the session's
+            # own changes; writing back the loaded copy would resurrect a
+            # section another process dropped on purpose.
+            if live_sec and not (base_sec and live_sec == base_sec):
                 merged[section] = live_sec
             continue
         if not live_sec and not base_sec:

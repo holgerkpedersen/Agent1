@@ -260,6 +260,90 @@ class TestAtomicPersistence:
         assert facts["edited"]["value"] == "edited here", "newer session edit lost"
         assert "doomed" not in facts, "a deleted entry was resurrected"
 
+    def test_save_memory_keeps_an_out_of_band_prune_pruned(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+    ) -> None:
+        """A prune done by ANOTHER process must survive this session's save.
+
+        ``scripts/seed_kg.py --force --prune`` removes entries the seed no
+        longer defines.  A session that started earlier still holds them, and
+        a merge that only ever ADDS wrote them straight back — the prune was
+        silently undone on the next turn.
+        """
+        mem = tmp_path / "agent_memory.json"
+        monkeypatch.setattr(agent, "AGENT_MEMORY_JSON_PATH", str(mem))
+        old = {"value": "old", "ts": "2026-01-01T00:00:00"}
+        mem.write_text(
+            json.dumps({"knowledge_graph": {"facts": {"kept": old, "pruned": old}}}),
+            encoding="utf-8",
+        )
+        # Loaded at construction, so this session SAW the pruned entry.
+        bot = Agent(workspace=str(tmp_path))
+        assert "pruned" in bot._knowledge_graph["facts"], "precondition: loaded"
+        # The seed prunes it underneath the running session.
+        mem.write_text(
+            json.dumps({"knowledge_graph": {"facts": {"kept": old}}}),
+            encoding="utf-8",
+        )
+        bot._save_memory()
+        facts = json.loads(mem.read_text(encoding="utf-8"))["knowledge_graph"]["facts"]
+        assert "pruned" not in facts, "out-of-band prune was resurrected"
+        assert facts["kept"] == old, "an untouched entry was dropped"
+
+    def test_save_memory_keeps_an_entry_the_session_edited_after_a_prune(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+    ) -> None:
+        """Only an UNTOUCHED entry may be treated as pruned.  An edit here
+        bumps ``ts``, so the session holds newer evidence and must win."""
+        mem = tmp_path / "agent_memory.json"
+        monkeypatch.setattr(agent, "AGENT_MEMORY_JSON_PATH", str(mem))
+        old = {"value": "old", "ts": "2026-01-01T00:00:00"}
+        mem.write_text(
+            json.dumps({"knowledge_graph": {"facts": {"kept": old, "edited": old}}}),
+            encoding="utf-8",
+        )
+        bot = Agent(workspace=str(tmp_path))
+        add_entry(bot, "facts", "edited", "edited here")
+        mem.write_text(
+            json.dumps({"knowledge_graph": {"facts": {"kept": old}}}),
+            encoding="utf-8",
+        )
+        bot._save_memory()
+        facts = json.loads(mem.read_text(encoding="utf-8"))["knowledge_graph"]["facts"]
+        assert facts["edited"]["value"] == "edited here", "session edit was dropped"
+        assert facts["kept"] == old
+
+    def test_save_memory_drops_a_section_removed_out_of_band(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+    ) -> None:
+        """The same rule applies to a whole section that vanished on disk:
+        an untouched copy must not be written back."""
+        mem = tmp_path / "agent_memory.json"
+        monkeypatch.setattr(agent, "AGENT_MEMORY_JSON_PATH", str(mem))
+        old = {"value": "old", "ts": "2026-01-01T00:00:00"}
+        mem.write_text(
+            json.dumps(
+                {"knowledge_graph": {"facts": {"kept": old}, "tags": {"t": old}}}
+            ),
+            encoding="utf-8",
+        )
+        bot = Agent(workspace=str(tmp_path))
+        assert "tags" in bot._knowledge_graph, "precondition: loaded"
+        mem.write_text(
+            json.dumps({"knowledge_graph": {"facts": {"kept": old}}}),
+            encoding="utf-8",
+        )
+        bot._save_memory()
+        graph = json.loads(mem.read_text(encoding="utf-8"))["knowledge_graph"]
+        assert "tags" not in graph, "out-of-band section removal was undone"
+        assert graph["facts"]["kept"] == old
+
     def test_corrupt_chat_history_is_quarantined_not_silently_dropped(
         self,
         tmp_path: Path,
