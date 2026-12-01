@@ -19,10 +19,13 @@ Principles (fact-based, never fabricated):
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass, field
 from math import isfinite
 from statistics import median
 from typing import Any, Iterable, Mapping, Sequence
+
+logger = logging.getLogger(__name__)
 
 SCORING_SCHEMA_VERSION = 1
 
@@ -317,6 +320,11 @@ def record_token_histograms(
     also does not live (it is in ``metrics_file``).  Both raised
     ``AttributeError`` inside the try-block, so every call — including the one
     real caller, which passes no collector at all — silently recorded nothing.
+
+    A failure is still non-fatal, but it is no longer silent: the swallowed
+    exception is logged at WARNING with its traceback, because "returned
+    ``{}``" alone cannot distinguish "no facts" from "the recording seam is
+    broken".
     """
     samples = token_histogram_samples(tokens)
     if not samples:
@@ -332,7 +340,19 @@ def record_token_histograms(
         for metric, value in samples.items():
             target.record_histogram(metric, value)
             append_event("histogram", metric, value)
-    except Exception:  # pragma: no cover - metrics must never break a run
+    except Exception:  # metrics must never break a run
+        # A helper that swallows its own exception cannot report a defect: the
+        # caller sees ``{}`` either way, which is indistinguishable from "there
+        # were no facts".  That is exactly how the two broken references this
+        # docstring documents survived.  Log at WARNING (traceback included) so
+        # a broken seam is visible, then keep the no-raise contract.
+        logger.warning(
+            "record_token_histograms recorded nothing: %d sample(s) dropped "
+            "(%s)",
+            len(samples),
+            ", ".join(sorted(samples)),
+            exc_info=True,
+        )
         return {}
     return samples
 

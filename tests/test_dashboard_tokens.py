@@ -178,6 +178,62 @@ def test_record_token_histograms_no_facts_is_noop() -> None:
     assert collector.all_histogram_samples() == {}
 
 
+def test_record_token_histograms_broken_collector_warns(caplog) -> None:
+    """A failing recording seam must be VISIBLE, not just return ``{}``.
+
+    Regression guard: the helper swallows its own exception to honour the
+    "metrics never break a run" contract, but returning ``{}`` is byte-identical
+    to "there were no facts" — so a broken seam (the shape that hid the
+    ``get_instance()`` bug for months) left no trace anywhere.  It must log at
+    WARNING, name the dropped samples, and still not raise.
+    """
+    from harnessfix.scoring import record_token_histograms
+
+    class _BrokenCollector:
+        def record_histogram(self, *args, **kwargs):
+            raise RuntimeError("collector seam is broken")
+
+    with caplog.at_level("WARNING"):
+        samples = record_token_histograms(
+            {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            collector=_BrokenCollector(),
+        )
+
+    # Contract preserved: no raise, and the caller still gets an empty result.
+    assert samples == {}
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    message = caplog.records[0].getMessage()
+    assert "recorded nothing" in message
+    assert "3 sample(s) dropped" in message
+    # The dropped sample names are in the line, so the defect is diagnosable.
+    assert "tokens.run.total" in message
+    # The traceback is attached (exc_info), not just a bare string.
+    assert caplog.records[0].exc_info is not None
+
+
+def test_record_token_histograms_no_facts_stays_silent(caplog) -> None:
+    """No facts is NOT an error: the empty case must not log a warning.
+
+    The warn-on-failure fix must not turn every legitimately token-less run
+    into a WARNING — that would be the noisy-signal failure the same changelog
+    entry argues against.
+    """
+    from harnessfix.scoring import record_token_histograms
+
+    from agent_core.monitoring.metrics_collector import MetricsCollector
+
+    with caplog.at_level("WARNING"):
+        assert record_token_histograms(None, collector=MetricsCollector()) == {}
+        assert (
+            record_token_histograms(
+                {"total_tokens": None}, collector=MetricsCollector()
+            )
+            == {}
+        )
+
+    assert caplog.records == []
+
+
 # --------------------------------------------------------------------------
 # 2. API contract
 # --------------------------------------------------------------------------
