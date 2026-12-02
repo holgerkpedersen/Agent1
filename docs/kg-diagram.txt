@@ -1,7 +1,7 @@
-knowledge graph  (4 sections, 39 entries)
+knowledge graph  (4 sections, 41 entries)
 source: C:\Dev\Agent1\agent_memory.json
 
-► facts  (19)
+► facts  (21)
 ├── kg-command
 │   ├── kg (kg_cmd.py) adds/shows/removes _knowledge_graph entries
 │   ├── {section: {key: {value, ts}}}; each mutation calls
@@ -90,10 +90,24 @@ source: C:\Dev\Agent1\agent_memory.json
 │   ├── _is_dangerous_filename/_shadowing_stdlib_dir/_find_safe_subpackage
 │   ├── stop writes that shadow stdlib or escape the package.
 │   └── · 2026-12-02T15:14:04+00:00
-└── pytest-gate
-    ├── pytest_gate.py is_scratch_path + FullRunGate +
-    ├── full_suite_timeout decide real changes, scale the budget.
-    └── · 2026-12-02T15:14:04+00:00
+├── pytest-gate
+│   ├── pytest_gate.py is_scratch_path + FullRunGate +
+│   ├── full_suite_timeout decide real changes, scale the budget.
+│   └── · 2026-12-02T15:14:04+00:00
+├── workspace-precedence
+│   ├── AGENT_WORKSPACE_ROOT (process env, then nearest .env)
+│   ├── decides the workspace. Agent.DEFAULT_WORKSPACE is a value
+│   ├── that MEANS no choice, so passing it as an explicit arg
+│   ├── inverts precedence. A recorded session root equal to
+│   ├── historical_default_workspace() must yield to a configured
+│   ├── root.
+│   └── · 2026-12-02T20:21:16
+└── env-file-bridging
+    ├── Nothing bridges .env into os.environ here, so a setting
+    ├── stored only in .env is invisible unless the reader parses
+    ├── the file itself. workspace.py _dotenv_workspace walks up
+    ├── from the given cwd, which keeps tests hermetic.
+    └── · 2026-12-02T20:21:16
 
 ► files  (10)
 ├── agent_core/agent.py
