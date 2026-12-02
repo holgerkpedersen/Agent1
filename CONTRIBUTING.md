@@ -64,12 +64,15 @@ All settings live in `pyproject.toml`:
 ### Before you commit
 
 ```bash
-ruff check .                # lint
-mypy --strict               # types
-pytest                      # tests
+ruff check .                # lint (blocking in CI)
+mypy --strict               # types (advisory in CI: continue-on-error)
+pytest                      # tests (blocking in CI)
 ```
 
-All three must pass before submitting a PR.
+`ruff check` and `pytest` must be green before submitting a PR. `mypy` is
+**advisory**: CI runs it with `continue-on-error: true`, and it currently
+reports a large pre-existing baseline (305 errors in 61 files). Do not add
+new mypy errors, but do not let the baseline block a focused PR either.
 
 ---
 
@@ -103,7 +106,8 @@ Coverage is collected automatically (`--cov=agent_core --cov-report=term-missing
 1. **Branch from `master`** — create a feature branch with a descriptive name (`feat/tool-xyz`, `fix/memory-leak`).
 2. **Keep PRs focused** — one logical change per PR. Small, reviewable PRs are preferred over large sweeps.
 3. **Write tests** — bug fixes should include a regression test; new features should include unit tests.
-4. **Ensure CI passes** — `ruff check`, `mypy --strict`, and `pytest` must all be green.
+4. **Ensure CI passes** — `ruff check` and `pytest` must be green; `mypy
+   --strict` is advisory (`continue-on-error`) and has a known baseline.
 5. **Update documentation** — if you change public behavior, update `USAGE.md` and/or `Architecture.md`. Add a `CHANGES.md` entry describing what changed and why.
 6. **Request review** — open the PR against `master` and describe what changed, why, and how to test it.
 

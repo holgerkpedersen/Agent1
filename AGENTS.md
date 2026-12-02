@@ -453,10 +453,14 @@ into `implement <tasks> <analysis> <plan> <entities> --workspace . --modify`
     tests only; first run builds the map).
   - Fast lane: `python -m pytest -q --no-cov -x -m "not integration and not harnessfix_self_test" --ignore=tests/performance --ignore=tests/integration`.
 - Targeted: `python -m pytest tests/test_implement_safety.py tests/test_tool_loop_nlp.py -q --no-cov`.
-- mypy: `python -m mypy <file>`. **Known baseline: 22 pre-existing errors in 6 files**
-  (implement_cmd.py 14; reconstruct_cmd.py 2; self_heal_cmd.py 2;
-  security/secrets.py 2; cleanup_cmd.py 1; demo_data_cmd.py 1).
-  Do not silently "fix" them; do NOT introduce new errors.
+- mypy: `python -m mypy <file>`. CI runs `mypy agent_core --strict` with
+  `continue-on-error: true` (.github/workflows/ci.yml), so a mypy error is
+  **advisory** and never fails the build — do not treat it as the CI blocker.
+  **Measured baseline: 305 errors in 61 files** (`python -m mypy agent_core
+  --strict`), concentrated in harnessfix/kanban_bridge.py `name-defined`, the
+  missing `psutil` stubs, `agent_core/tests/test_plan_workflow.py`
+  annotations and `no-any-return` in the handlers. Do not silently "fix" them
+  as part of an unrelated change; do NOT introduce new errors.
 - ruff config lives in `pyproject.toml` (`[tool.ruff]`); CI runs
   `ruff check agent_core harnessfix fixcommand tests performance_dashboard`
   with a **blocking** `--select F821` gate plus an advisory full-lint step.
