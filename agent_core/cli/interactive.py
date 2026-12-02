@@ -526,9 +526,14 @@ async def main() -> None:
         return
     from agent_core.session.cli import parse_and_activate
     from agent_core.session.context import deactivate_session
+    from agent_core.workspace import startup_workspace
 
+    # Hand session startup the *default* only when nothing else is configured:
+    # an explicit path outranks AGENT_WORKSPACE_ROOT in ``resolve_workspace``,
+    # so forwarding ``DEFAULT_WORKSPACE`` unconditionally made the documented
+    # setting unreachable (it reported Agent1's checkout for every value).
     selection = parse_and_activate(
-        sys.argv[1:], workspace=mod.Agent.DEFAULT_WORKSPACE
+        sys.argv[1:], workspace=startup_workspace(mod.Agent.DEFAULT_WORKSPACE)
     )
     if selection.should_exit:
         return

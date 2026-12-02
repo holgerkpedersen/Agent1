@@ -140,21 +140,41 @@ def format_session_table(root: str | None = None) -> str:
 
 
 def _recorded_workspace(session_id: str, root: str, *, fallback: str) -> str:
-    """Return the workspace recorded for *session_id*, or *fallback*.
+    """Return the workspace to use for *session_id*, preferring intent.
 
     A session remembers the checkout it was created in, so ``--session foo``
     returns to foo's workspace instead of silently snapping back to the repo
     the process happens to sit in.  A recorded path that no longer exists is
     ignored (the checkout may have been moved or deleted) rather than handed
     to the agent as a root it cannot use.
+
+    A *configured* ``AGENT_WORKSPACE_ROOT`` outranks a recorded path that is
+    only the historical default.  Every session created before the setting
+    existed recorded ``C:\\Dev\\Agent1`` — including ``default`` — and that
+    snapshot is not a choice: without this rule, pointing the setting at
+    another checkout did nothing for those sessions, so the documented setting
+    looked ignored.  A session that recorded a DELIBERATE root (``--workspace``
+    or ``workspace <path>``) keeps it; the setting is a fallback, not an
+    override of a choice the operator already made.
     """
+    from agent_core.workspace import configured_workspace, historical_default_workspace
+
     try:
         meta = load_meta(session_id, root)
     except (SessionNotFound, SessionError):
-        return fallback
-    recorded = str(getattr(meta, "workspace", "") or "").strip()
+        meta = None
+    recorded = str(getattr(meta, "workspace", "") or "").strip() if meta else ""
+    configured = configured_workspace()
     if not recorded:
-        return fallback
+        return configured or fallback
+    if configured and os.path.normcase(os.path.abspath(recorded)) == os.path.normcase(
+        historical_default_workspace()
+    ):
+        print(
+            f"[session] Session '{session_id}' recorded only the old default "
+            f"root; using the configured root {configured}."
+        )
+        return configured
     if not os.path.isdir(recorded):
         print(
             f"[session] Recorded workspace '{recorded}' no longer exists; "

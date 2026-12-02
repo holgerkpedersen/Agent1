@@ -68,6 +68,56 @@ def _repo_root() -> str:
         return os.getcwd()
 
 
+def _read_dotenv_value(env_path: Path, key: str) -> str:
+    """Value of *key* in the ``.env`` at *env_path*, or ``""``.
+
+    Same dialect as ``config._load_env_file`` / ``agent._read_env_value``:
+    ``#`` comments skipped, surrounding quotes and whitespace stripped.
+    """
+    try:
+        text = env_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        env_key, _, value = stripped.partition("=")
+        if env_key.strip() == key:
+            return value.strip().strip("\"'")
+    return ""
+
+
+def _dotenv_workspace(start: str | os.PathLike[str] | None = None) -> str:
+    """``AGENT_WORKSPACE_ROOT`` from the nearest ``.env``, or ``""``.
+
+    Nothing in this repo bridges ``.env`` into ``os.environ``
+    (``config._load_env_file`` returns a dict consumed by
+    ``load_agent_settings`` only), so a root that lives ONLY in ``.env`` used to
+    be invisible here — the documented setting read as dead unless the operator
+    also exported it in the shell.
+
+    The file is discovered the way ``config._load_env_file`` discovers it: from
+    *start* (the working directory by default) upward.  That direction matters —
+    a launcher started outside a checkout (e.g. the native ``agent1.exe``
+    double-click case) walks its own folder upward and does NOT inherit an
+    unrelated ``.env``, so the "started elsewhere, still use the checkout"
+    contract keeps holding.
+    """
+    try:
+        candidate_dir = Path.cwd() if start is None else Path(start)
+    except OSError:  # pragma: no cover - cwd unavailable
+        return ""
+    while True:
+        candidate = candidate_dir / ".env"
+        if candidate.is_file():
+            return _read_dotenv_value(candidate, WORKSPACE_ENV)
+        parent = candidate_dir.parent
+        if parent == candidate_dir:
+            return ""
+        candidate_dir = parent
+
+
 def _normalise(raw: str | os.PathLike[str] | None) -> str:
     """Expand and absolutise *raw* (Windows-style paths included)."""
     text = os.path.expanduser(str(raw).strip())
@@ -108,6 +158,14 @@ def resolve_workspace(
             )
 
     from_env = str(environ.get(WORKSPACE_ENV) or "").strip()
+    if not from_env and env is None:
+        # Nothing bridges ``.env`` into ``os.environ``, so the documented
+        # ``AGENT_WORKSPACE_ROOT=.env`` setting was invisible here: editing the
+        # file did nothing unless the variable was ALSO exported.  Resolved the
+        # way every other ``.env`` value in this repo is: process env wins, the
+        # file is the fallback.  Skipped when *env* is passed explicitly, which
+        # is the "pin the inputs" mode used by tests.
+        from_env = _dotenv_workspace(here)
     if from_env:
         resolved = _normalise(from_env)
         if os.path.isdir(resolved):
@@ -120,6 +178,65 @@ def resolve_workspace(
         return _normalise(here)
 
     return _normalise(_repo_root())
+
+
+def historical_default_workspace() -> str:
+    """The checkout Agent1 falls back to when nothing is configured.
+
+    Callers need this to tell a real choice from the built-in default: a
+    session that recorded this path never chose it, so it must not outrank a
+    root the operator configured later.
+    """
+    return _normalise(_repo_root())
+
+
+def configured_workspace() -> str:
+    """The ``AGENT_WORKSPACE_ROOT`` root in force, or ``""``.
+
+    "Configured" means the operator named a root: the process environment
+    first, the repo ``.env`` second — the same order
+    :func:`resolve_workspace` uses.  A value that is not an existing directory
+    yields ``""``, so a typo cannot silently blank the workspace out.
+
+    Callers use this to tell a real choice from the historical default: a
+    recorded session workspace and the built-in default must not outrank a
+    root the operator actually configured.
+    """
+    raw = str(os.environ.get(WORKSPACE_ENV) or "").strip() or _dotenv_workspace()
+    if not raw:
+        return ""
+    resolved = _normalise(raw)
+    return resolved if os.path.isdir(resolved) else ""
+
+
+def startup_workspace(explicit: str | os.PathLike[str] | None = None) -> str | None:
+    """The hint the REPL should hand to session startup, or ``None``.
+
+    ``resolve_workspace`` treats an *explicit* path as the highest-priority
+    source, so passing ``Agent.DEFAULT_WORKSPACE`` — the historical default —
+    outranked both ``AGENT_WORKSPACE_ROOT`` and a ``--workspace`` flag while
+    looking like "no choice made".  That is why a configured
+    ``AGENT_WORKSPACE_ROOT`` reported ``C:\\Dev\\Agent1`` no matter what the
+    operator set: the documented setting could never win.
+
+    *explicit* is returned unchanged when the caller really named a root (the
+    ``--workspace`` flag).  A *default* is only forwarded when nothing else is
+    configured — no ``AGENT_WORKSPACE_ROOT`` in the environment or a ``.env``.
+    When one IS configured we return ``None`` so that entry can win, which is
+    the whole point of resolving the setting.
+
+    With nothing configured the default is forwarded untouched, so the
+    historical "started elsewhere, still use the checkout" contract holds: the
+    native launcher runs with ``cwd = C:\\Dev\\Agent1EXe``, which carries its
+    own ``.git``, so a bare ``None`` would let that folder outrank the checkout
+    it just launched.
+    """
+    text = "" if explicit is None else str(explicit).strip()
+    if text and text != historical_default_workspace():
+        return text
+    if configured_workspace():
+        return None
+    return text or None
 
 
 def describe_workspace_mismatch(

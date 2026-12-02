@@ -1,197 +1,165 @@
-knowledge graph  (4 sections, 41 entries)
-source: agent_memory.json
+knowledge graph  (4 sections, 39 entries)
+source: C:\Dev\Agent1\agent_memory.json
 
-► facts  (21)
+► facts  (19)
 ├── kg-command — kg (kg_cmd.py) adds/shows/removes
 │       _knowledge_graph entries {section: {key:
 │       {value, ts}}}; each mutation calls
 │       _save_memory(); context_blocks.py renders it.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── clear-command — clear wipes history, KG, working memory,
 │       semantic index, files-read and goal; session
 │       metadata survives (use 'session').
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── memory-store — MemoryStore (memory/memory_store.py) is a
 │       thread-safe cache over SQLiteStorage;
 │       embedding cache keyed per entry TEXT.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── semantic-memory-loop — memory/distill.py record_turn writes
 │       a ledger entry per turn;
 │       memory/scoring.rank_memories ranks it
 │       (fail-open);
 │       memory/types.semantic_memory_block
-│       reads it. · 2026-12-01T19:11:32+00:00
+│       reads it. · 2026-12-02T15:14:04+00:00
 ├── command-registry — CommandRegistry (commands/registry.py) is
 │       the dispatch core;
 │       interactive._register_commands is the
-│       single registration point. · 2026-12-01T19:11:32+00:00
+│       single registration point. · 2026-12-02T15:14:04+00:00
 ├── tool-loop — ToolLoopRunner (llm/tool_loop.py) runs the
 │       LLM<->tool loop (max 150 iterations) with
 │       in-loop compaction and a forced final answer.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── turn-loop — turn_loop.py _run_chained_tool_loop runs one
 │       REPL turn; _finish_turn records it;
 │       check_stale_files tracks on-disk changes.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── dashboard-chat — AgentTurnRunner (chat_api.py) runs /chat
 │       via chat_nlp; slash.py serves /commands
 │       offline; monitoring/dashboard_api.py serves
 │       chat.html, wired by agent_dashboard.py.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── model-picker — model_catalog.py is the ONE catalogue for the
 │       REPL 'model' and the dashboard /model; a
 │       blank '/' is the no-LLM command menu.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── plan-mode — modes.py
 │       is_plan_mode/filter_tool_schemas/check_tool_allowed
 │       gate plan mode: mutating tools blocked,
-│       read-only allowed. · 2026-12-01T19:11:32+00:00
+│       read-only allowed. · 2026-12-02T15:14:04+00:00
 ├── parallel-delegate — llm/parallel.py + llm/tool_reply.py do
 │       parallel delegation; subagent.py +
 │       subagent_roles.py hold the sub-agent
-│       machinery. · 2026-12-01T19:11:32+00:00
+│       machinery. · 2026-12-02T15:14:04+00:00
 ├── decision-ledger — decisions.py records/searches/resolves
 │       .decisions.json; discrepancy.py checks
 │       compliance; decision_improvement.py
 │       proposes; decisions_index.py reads.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── jev-engine — jev_engine.py answers typed yesno/choice/score
 │       questions with probabilities on a small model;
 │       jev_strategy.py adds cascade/triage/verify.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── session-isolation — session/ holds identities, the metadata
 │       store, workspace locks and
 │       parse_and_activate; each session owns
-│       its memory and history paths. · 2026-12-01T19:11:32+00:00
+│       its memory and history paths. · 2026-12-02T15:14:04+00:00
 ├── skills — skills.py loads on-demand SKILL.md bodies and
 │       injects a hint block; read_skill NLP tool returns
-│       it. · 2026-12-01T19:11:32+00:00
+│       it. · 2026-12-02T15:14:04+00:00
 ├── kanban-bridge — commands/kanban_cmd.py works a card across
 │       both repos and the card<->issue keys;
 │       issue_router.py routes issues back to the
 │       board. Detail: docs/kanban-notes.md.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── reply-language — language.py owns answer-language selection
 │       via
 │       detect_language/language_directive/language_block;
 │       override_language honours a setting.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── implement-safety — commands/implement_safety.py
 │       _is_dangerous_filename/_shadowing_stdlib_dir/_find_safe_subpackage
 │       stop writes that shadow stdlib or escape
-│       the package. · 2026-12-01T19:11:32+00:00
-├── pytest-gate — pytest_gate.py is_scratch_path + FullRunGate +
-│       full_suite_timeout decide real changes, scale
-│       the budget. · 2026-12-01T19:11:32+00:00
-├── issue-33e652ce — Kanban card
-│       33e652cef1f34b7fb4395857a73e4db7
-│       ('Playwright on https://jobindex.dk', tags
-│       jobindex/playwright) is NOT an Agent1
-│       implementation task. Its only Agent1
-│       footprint is the ledger mirror
-│       iss-general-kanban_33e652cef1f34b7fb4395857a73e4db7
-│       in .issues.json, closed wontfix 2026-12-02
-│       via harnessfix.issues.resolve(). The board
-│       card stays open in
-│       C:\Dev\Kanban\data\board-agent1.json.
-│       · 2026-12-02T13:22:11+00:00
-└── issue-resolve-always-syncs — harnessfix.issues.resolve()
-        ALWAYS calls
-        _enqueue_sync('issue_resolve')
-        for every resolved issue; there
-        is no opt-out parameter. To
-        close a ledger row without
-        touching a live Kanban card,
-        force KANBAN_SYNC_ENABLED=0
-        in-process
-        (kanban_bridge.sync_enabled
-        reads process env before repo
-        .env) and confirm the outbox
-        file count is unchanged. Fixing
-        a row by hand risks drifting
-        from resolve() semantics:
-        status, resolved_at, evidence
-        [note] via
-        kanban_bridge._with_evidence_note,
-        and
-        _release_claim_for_resolved. · 2026-12-02T13:22:11+00:00
+│       the package. · 2026-12-02T15:14:04+00:00
+└── pytest-gate — pytest_gate.py is_scratch_path + FullRunGate +
+        full_suite_timeout decide real changes, scale
+        the budget. · 2026-12-02T15:14:04+00:00
 
 ► files  (10)
 ├── agent_core/agent.py — AgentCore (~464): state stores (~522:
 │       _knowledge_graph, _working_memory),
 │       tool-call execution, chat_nlp (~1372);
-│       Agent = AgentCore (~1881). · 2026-12-01T19:11:32+00:00
+│       Agent = AgentCore (~1881). · 2026-12-02T15:14:04+00:00
 ├── agent_core/decision_collector.py — DecisionCollector.collect_turn_decisions
 │       re-reads a turn's choices
 │       (read-only);
 │       aggregate_periodic folds
-│       the ledgers into counts. · 2026-12-01T19:11:32+00:00
+│       the ledgers into counts. · 2026-12-02T15:14:04+00:00
 ├── agent_core/rich_render.py — render_markdown() previews LLM
 │       markdown via rich; falls back to
 │       plain print when rich is missing
-│       (HAS_RICH). · 2026-12-01T19:11:32+00:00
+│       (HAS_RICH). · 2026-12-02T15:14:04+00:00
 ├── agent_core/file_searcher.py — FileSearcher.search(query,
 │       path, include) backs the
 │       search tool: include is an
 │       fnmatch glob, path scopes the
-│       walk. · 2026-12-01T19:11:32+00:00
+│       walk. · 2026-12-02T15:14:04+00:00
 ├── agent_core/cli/interactive.py — REPL registry + dispatch;
 │       registers kg (~241);
 │       run_interactive (~359) is a
 │       module function, not an
-│       Agent method. · 2026-12-01T19:11:32+00:00
+│       Agent method. · 2026-12-02T15:14:04+00:00
 ├── agent_core/commands/kg_cmd.py — kg command: add/show/remove
-│       over agent._knowledge_graph. · 2026-12-01T19:11:32+00:00
+│       over agent._knowledge_graph. · 2026-12-02T15:14:04+00:00
 ├── agent_core/memory/persistence.py — Memory JSON load/save,
 │       clear_history,
-│       memory_stats. · 2026-12-01T19:11:32+00:00
+│       memory_stats. · 2026-12-02T15:14:04+00:00
 ├── agent_core/turn_loop.py — One REPL turn: chained tool loop,
 │       failover reporting, _finish_turn
-│       outcome, stale files. · 2026-12-01T19:11:32+00:00
+│       outcome, stale files. · 2026-12-02T15:14:04+00:00
 ├── agent_core/monitoring/chat_api.py — Dashboard chat:
 │       AgentTurnRunner ->
 │       Agent.chat_nlp;
 │       ChatService is the
-│       LLM-only fallback. · 2026-12-01T19:11:32+00:00
+│       LLM-only fallback. · 2026-12-02T15:14:04+00:00
 └── agent_core/commands/catalog.py — command_catalog(registry)
         turns the live registry
         into JSON for the dashboard
         slash menu;
         needs_terminal_input marks
-        terminal-only ones. · 2026-12-01T19:11:32+00:00
+        terminal-only ones. · 2026-12-02T15:14:04+00:00
 
 ► tags  (3)
 ├── memory-subsystem — Memory: persistence.py, memory_store.py,
 │       types.py (StorageBackend/SQLiteStorage).
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── repl-commands — REPL commands (41); 'help' lists them all.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 └── llm-subsystem — LLM layer: client, engines, providers
         (lemonade, llama, lmstudio, opencode,
         openrouter), orchestrator, parallel,
-        tool_loop, retry. · 2026-12-01T19:11:32+00:00
+        tool_loop, retry. · 2026-12-02T15:14:04+00:00
 
 ► symbols  (7)
 ├── run_interactive — interactive.py (~359): module-level REPL
 │       entry point; NOT an Agent method (the
-│       class is AgentCore). · 2026-12-01T19:11:32+00:00
+│       class is AgentCore). · 2026-12-02T15:14:04+00:00
 ├── CommandRegistry.register — Registers REPL commands;
 │       KGCommand is registered from
-│       interactive.py (~241). · 2026-12-01T19:11:32+00:00
+│       interactive.py (~241). · 2026-12-02T15:14:04+00:00
 ├── _save_memory — persistence.py (~360): persists atomically;
 │       merges the KG per entry; an out-of-band prune
-│       stays pruned. · 2026-12-01T19:11:32+00:00
+│       stays pruned. · 2026-12-02T15:14:04+00:00
 ├── clear_history — persistence.py (~81): clears history, chat,
 │       files read, knowledge graph, working memory,
 │       semantic index; removes state files.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── memory_stats — persistence.py (~62): counts every store,
 │       knowledge_graph_entries and stale_files.
-│       · 2026-12-01T19:11:32+00:00
+│       · 2026-12-02T15:14:04+00:00
 ├── ToolLoopRunner.run — tool_loop.py (~978; class ~819): drives
 │       messages through
 │       llm_chat_fn/execute_tool_fn until
-│       answer or budget. · 2026-12-01T19:11:32+00:00
+│       answer or budget. · 2026-12-02T15:14:04+00:00
 └── _run_chained_tool_loop — turn_loop.py (~260): async runner
         for one chained REPL turn; returns
-        text, messages, llm error, loop. · 2026-12-01T19:11:32+00:00
+        text, messages, llm error, loop. · 2026-12-02T15:14:04+00:00

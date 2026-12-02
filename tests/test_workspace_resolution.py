@@ -227,3 +227,106 @@ def test_rebuild_keeps_exactly_one_workspace_block(proj) -> None:
     content = a._chat_history[0]["content"]
     assert content.count(WORKSPACE_MARKER) == 1
     assert _norm(proj) in content.lower()
+
+
+# ── the operator's setting must actually win ────────────────────────────────
+#
+# Report: "set the workspace to <path>" did nothing — the REPL kept reporting
+# Agent1's own checkout.  Two independent reasons, both pinned below:
+#
+# 1. ``main()`` handed ``Agent.DEFAULT_WORKSPACE`` to session startup, and an
+#    *explicit* value outranks every other source in ``resolve_workspace``.  The
+#    historical default therefore shadowed the setting it was standing in for.
+# 2. Nothing bridges ``.env`` into ``os.environ``, so a root written only to
+#    ``.env`` — the documented place — was invisible to the resolver.
+
+
+def test_resolve_workspace_reads_dotenv_when_env_is_unset(
+    proj, tmp_path, monkeypatch
+) -> None:
+    launcher = tmp_path / "launcher"
+    launcher.mkdir()
+    (launcher / ".env").write_text(
+        f"{WORKSPACE_ENV}={proj}\n", encoding="utf-8"
+    )
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    got = resolve_workspace(None, cwd=str(launcher))
+    assert _norm(got) == _norm(proj)
+
+
+def test_dotenv_root_is_found_by_walking_up_from_cwd(
+    proj, tmp_path, monkeypatch
+) -> None:
+    env_root = tmp_path / "suite"
+    nested = env_root / "a" / "b"
+    nested.mkdir(parents=True)
+    (env_root / ".env").write_text(f"{WORKSPACE_ENV}={proj}\n", encoding="utf-8")
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    assert _norm(resolve_workspace(None, cwd=str(nested))) == _norm(proj)
+
+
+def test_dotenv_root_with_quotes_and_comments_is_parsed(
+    proj, tmp_path, monkeypatch
+) -> None:
+    launcher = tmp_path / "quoted"
+    launcher.mkdir()
+    (launcher / ".env").write_text(
+        f"# a comment\n{WORKSPACE_ENV}=\"{proj}\"\n", encoding="utf-8"
+    )
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    assert _norm(resolve_workspace(None, cwd=str(launcher))) == _norm(proj)
+
+
+def test_bad_dotenv_root_is_ignored_not_used(tmp_path, monkeypatch) -> None:
+    launcher = tmp_path / "bad"
+    launcher.mkdir()
+    (launcher / ".env").write_text(
+        f"{WORKSPACE_ENV}={tmp_path / 'gone'}\n", encoding="utf-8"
+    )
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    got = resolve_workspace(None, cwd=str(launcher))
+    assert os.path.isdir(got)
+    assert _norm(got) != _norm(tmp_path / "gone")
+
+
+def test_configured_workspace_is_empty_without_a_setting(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    assert ws_mod.configured_workspace() == ""
+
+
+def test_configured_workspace_ignores_missing_directory(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(WORKSPACE_ENV, str(tmp_path / "gone"))
+    assert ws_mod.configured_workspace() == ""
+
+
+def test_startup_workspace_yields_the_default_to_a_configured_root(
+    proj, tmp_path, monkeypatch
+) -> None:
+    """The bug: forwarding the default made the configured root unreachable."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(WORKSPACE_ENV, str(proj))
+    assert ws_mod.startup_workspace(ws_mod.historical_default_workspace()) is None
+
+
+def test_startup_workspace_still_forwards_a_real_flag(proj, plain, monkeypatch) -> None:
+    monkeypatch.setenv(WORKSPACE_ENV, str(proj))
+    assert ws_mod.startup_workspace(str(plain)) == str(plain)
+
+
+def test_startup_workspace_forwards_default_when_nothing_is_configured(
+    tmp_path, monkeypatch
+) -> None:
+    """The launcher contract: started outside a checkout, still use the checkout."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+    default = ws_mod.historical_default_workspace()
+    assert ws_mod.startup_workspace(default) == default
+
+
+def test_startup_workspace_returns_none_for_no_hint_when_configured(
+    proj, monkeypatch
+) -> None:
+    monkeypatch.setenv(WORKSPACE_ENV, str(proj))
+    assert ws_mod.startup_workspace(None) is None

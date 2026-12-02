@@ -184,3 +184,59 @@ def test_bad_workspace_flag_is_ignored_not_silently_used(
     assert str(ghost) not in str(selection.workspace)
     assert "is not a directory; ignoring it" in caplog.text
 
+
+# ── a configured root vs a recorded one ─────────────────────────────────────
+#
+# Report: setting AGENT_WORKSPACE_ROOT changed nothing, because every session
+# created before the setting existed has ``C:\Dev\Agent1`` — the historical
+# default, never a choice — recorded in its meta, and that snapshot outranked
+# the setting.  The rule below keeps a DELIBERATE root and replaces a stale
+# default.
+
+
+def test_recorded_historical_default_yields_to_configured_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_core.session.cli import _recorded_workspace
+    from agent_core.workspace import WORKSPACE_ENV, historical_default_workspace
+
+    configured = _ws_dir(tmp_path, "configured")
+    create_session("legacy", workspace=historical_default_workspace())
+    monkeypatch.setenv(WORKSPACE_ENV, str(configured))
+
+    got = _recorded_workspace("legacy", None, fallback=str(tmp_path / "fallback"))
+
+    assert Path(got) == configured
+    assert "old default" in capsys.readouterr().out
+
+
+def test_recorded_deliberate_root_beats_configured_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_core.session.cli import _recorded_workspace
+    from agent_core.workspace import WORKSPACE_ENV
+
+    chosen = _ws_dir(tmp_path, "chosen")
+    configured = _ws_dir(tmp_path, "configured")
+    create_session("mine", workspace=str(chosen))
+    monkeypatch.setenv(WORKSPACE_ENV, str(configured))
+
+    got = _recorded_workspace("mine", None, fallback=str(tmp_path / "fallback"))
+
+    assert Path(got) == chosen
+
+
+def test_configured_root_used_when_session_recorded_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_core.session.cli import _recorded_workspace
+    from agent_core.workspace import WORKSPACE_ENV
+
+    configured = _ws_dir(tmp_path, "configured")
+    create_session("blank")
+    monkeypatch.setenv(WORKSPACE_ENV, str(configured))
+
+    got = _recorded_workspace("blank", None, fallback=str(tmp_path / "fallback"))
+
+    assert Path(got) == configured
+

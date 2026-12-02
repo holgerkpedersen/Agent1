@@ -48,7 +48,7 @@ Agent1 requires API keys for LLM providers. Handle them carefully:
 
 ### Workspace Sandboxing
 
-Agent1 operates on a configurable workspace directory (`WORKSPACE_ROOT` in `.env`):
+Agent1 operates on a configurable workspace directory (`AGENT_WORKSPACE_ROOT` in `.env`, or `--workspace` at startup):
 
 - **Point it at a project directory**, not your home directory or system root.
 - **Use version control** — keep your workspace under git so you can audit and revert changes.
@@ -77,7 +77,7 @@ Agent1 is a powerful tool with elevated capabilities. Be aware of these inherent
 ### File System Access
 
 - The agent reads, writes, edits, and deletes files within the configured workspace.
-- Path traversal is checked (paths must resolve within `WORKSPACE_ROOT`), but the workspace itself is fully mutable.
+- Path traversal is checked (paths must resolve within `AGENT_WORKSPACE_ROOT`), but the workspace itself is fully mutable.
 
 ### External API Calls
 
