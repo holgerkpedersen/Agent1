@@ -781,6 +781,208 @@ def junk_audit() -> dict[str, Any]:
     }
 
 
+# --- link repair --------------------------------------------------------------
+
+#: Prefix the bridge writes onto a ledger ``locations`` entry for a card.
+_KANBAN_LOCATION_PREFIX = "kanban:"
+
+
+def _group_link_pairs(
+    dead: list[dict[str, Any]], broken: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Fold the audit's one-sided entries back into card/issue *pairs*.
+
+    ``junk_audit`` reports each direction separately (``card→issue`` and
+    ``issue→card``), which is right for reading but wrong for repairing: a
+    repair must drop BOTH directions or the map is left asymmetric, and an
+    asymmetry is what recreates the bug one pass later.
+    """
+    pairs: dict[str, dict[str, Any]] = {}
+    for kind, entries in (("dead", dead), ("broken", broken)):
+        for entry in entries:
+            key, value = str(entry["key"]), str(entry["value"])
+            pair_id = "|".join(sorted((key, value)))
+            pair = pairs.setdefault(
+                pair_id,
+                {
+                    "kind": kind,
+                    "keys": set(),
+                    "card_ids": set(),
+                    "issue_ids": set(),
+                },
+            )
+            pair["keys"].update((key, value))
+            for side in (key, value):
+                bucket = (
+                    "issue_ids" if side.startswith("iss-") else "card_ids"
+                )
+                pair[bucket].add(side)
+    return list(pairs.values())
+
+
+def repair_links(
+    *, dry_run: bool = True, only: str = "all", prune_locations: bool = False
+) -> dict[str, Any]:
+    """Drop the id-map entries that can never resolve again.
+
+    The companion to :func:`junk_audit`, which only *reports*.  Three kinds of
+    broken state are repaired, and they need different treatment:
+
+    * **broken link, issue alive** (44 in the live data) — the card is gone
+      from every board but the issue is still open.  The map entry is a stale
+      *cache*; the durable link is the issue's ``locations`` entry, so the map
+      pair is dropped and the issue is untouched.  Deleting the issue instead
+      would destroy real work, which is exactly what the old single "dead
+      link" label invited.
+    * **broken link, card alive, issue gone** — the mirror case.  The pair is
+      dropped so the card reads as never-bridged, and ``backfill-links`` can
+      give it a fresh issue.
+    * **dead link** (12 in the live data) — both ends gone, so the pair is
+      plain junk.
+
+    **Only the map is touched by default.**  It is a cache; the ledger's
+    ``kanban:<card>`` location is the durable copy the bridge heals the map
+    *from* (``_find_issue_by_card_location``).  A card that is gone today can
+    come back — an undo of ``kanban purge``, a restored board backup — and the
+    location is what re-links it then.  Deleting it would leave
+    ``backfill-links`` no record of the original pair and it would create a
+    **duplicate** issue for a card that already has one.  So pruning ledger
+    locations is opt-in via ``prune_locations``, for a caller who has decided
+    the card is gone for good and wants to stop the full-ledger scan.
+
+    **Safety**: this writes only when ``dry_run`` is false, and refuses even
+    then if no live cards or no live issues are visible — an unreadable board
+    or ledger makes *every* link look dead, and a repair on that reading would
+    wipe the whole map.  Both ends alive is never touched.
+
+    Returns counters plus one entry per pair.
+    """
+    if only not in ("all", "dead", "broken"):
+        raise ValueError(f"only must be all/dead/broken, not {only!r}")
+
+    audit = junk_audit()
+    live_cards = _all_board_card_ids()
+    issues = issue_store.load_issues()
+    live_issues = {str(i.get("id")) for i in issues}
+
+    refusal: Optional[str] = None
+    if not live_cards:
+        refusal = (
+            "no live card is visible on any board — boards unreadable or "
+            "absent; every link would look dead, so nothing is written"
+        )
+    elif not live_issues:
+        refusal = (
+            "no live issue is visible in the ledger — every link would look "
+            "dead, so nothing is written"
+        )
+
+    mapping = kb._load_id_map()
+    results: list[dict[str, Any]] = []
+    dropped: list[str] = []
+    doomed_keys: set[str] = set()
+    pruned: list[dict[str, str]] = []
+    issues_changed = False
+    may_write = not dry_run and refusal is None
+
+    for pair in _group_link_pairs(audit["dead_links"], audit["broken_links"]):
+        kind = pair["kind"]
+        entry: dict[str, Any] = {
+            "kind": kind,
+            "card_ids": sorted(pair["card_ids"]),
+            "issue_ids": sorted(pair["issue_ids"]),
+        }
+        if only != "all" and kind != only:
+            results.append({**entry, "action": "skipped", "reason": f"--only {only}"})
+            continue
+
+        surviving_issues = [i for i in pair["issue_ids"] if i in live_issues]
+        surviving_cards = [c for c in pair["card_ids"] if c in live_cards]
+        if surviving_issues and surviving_cards:
+            results.append(
+                {**entry, "action": "skipped", "reason": "both ends alive"}
+            )
+            continue
+
+        if surviving_issues:
+            action = "dropped-map-kept-issue"
+            note = (
+                "issue still open — the map entry was a stale cache; the "
+                "ledger location stays"
+            )
+        elif surviving_cards:
+            action = "dropped-map-unlinked-card"
+            note = (
+                "card still on a board — run `kanban backfill-links` to give "
+                "it a fresh issue"
+            )
+        else:
+            action = "dropped-map"
+            note = "both ends gone — junk"
+
+        if may_write:
+            for key in sorted(pair["keys"]):
+                if key in mapping:
+                    del mapping[key]
+                    dropped.append(key)
+
+            # Prune ledger locations that name a card nobody can reach — opt-in
+            # only: this is the durable link the map is healed FROM, so a card
+            # that comes back (purge undo, restored backup) would otherwise be
+            # backfilled as a duplicate issue.
+            for issue in issues if prune_locations else []:
+                if str(issue.get("id")) not in surviving_issues:
+                    continue
+                locations = issue.get("locations") or []
+                kept = [
+                    loc
+                    for loc in locations
+                    if not (
+                        isinstance(loc, str)
+                        and loc.startswith(_KANBAN_LOCATION_PREFIX)
+                        and loc[len(_KANBAN_LOCATION_PREFIX):]
+                        in pair["card_ids"]
+                    )
+                ]
+                if len(kept) == len(locations):
+                    continue
+                pruned.extend(
+                    {"issue_id": str(issue.get("id", "")), "location": loc}
+                    for loc in locations
+                    if loc not in kept
+                )
+                issue["locations"] = kept
+                issues_changed = True
+
+        results.append({**entry, "action": action, "note": note})
+        doomed_keys.update(pair["keys"])
+
+    if may_write:
+        if dropped:
+            kb._save_id_map(mapping)
+        if issues_changed:
+            issue_store.save_issues(issues)
+
+    return {
+        "dry_run": dry_run,
+        "only": only,
+        "prune_locations": prune_locations,
+        "applied": may_write,
+        "refused": refusal,
+        "pairs": len(results),
+        "dropped_map_keys": sorted(dropped),
+        "would_drop_map_keys": sorted(k for k in doomed_keys if k in mapping),
+        "pruned_locations": pruned,
+        "totals": {
+            "dropped": sum(
+                1 for r in results if r["action"].startswith("dropped")
+            ),
+            "skipped": sum(1 for r in results if r["action"] == "skipped"),
+        },
+        "results": results,
+    }
+
+
 # --- description sync ---------------------------------------------------------
 
 
@@ -1158,6 +1360,33 @@ def main(argv: list[str] | None = None) -> int:
         help="also bridge cards sitting in a closed column (Finished)",
     )
 
+    p_repair = sub.add_parser(
+        "repair-links",
+        help=(
+            "drop dead/broken id-map links (dry-run by default; "
+            "live issues are never touched)"
+        ),
+    )
+    p_repair.add_argument(
+        "--apply",
+        action="store_true",
+        help="actually write; without it this is a preview",
+    )
+    p_repair.add_argument(
+        "--only",
+        choices=("all", "dead", "broken"),
+        default="all",
+        help="restrict to one pile (default: all)",
+    )
+    p_repair.add_argument(
+        "--prune-locations",
+        action="store_true",
+        help=(
+            "also delete the ledger's kanban:<card> location — only when the "
+            "card is gone for good, since it is what re-links a restored card"
+        ),
+    )
+
     args, rest = parser.parse_known_args(argv)
 
     if args.cmd == "status":
@@ -1192,6 +1421,14 @@ def main(argv: list[str] | None = None) -> int:
                 "updated": sum(1 for r in results if r["action"] not in ("skipped",)),
                 "results": results,
             }
+        )
+    elif args.cmd == "repair-links":
+        _print(
+            repair_links(
+                dry_run=not args.apply,
+                only=args.only,
+                prune_locations=args.prune_locations,
+            )
         )
     elif args.cmd == "backfill-links":
         _print(

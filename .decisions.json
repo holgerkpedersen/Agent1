@@ -7758,5 +7758,25 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "373",
+    "date": "2026-12-02T00:08:47+00:00",
+    "title": "Change tests/test_kanban_repair_links.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_kanban_repair_links.py (9084 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_kanban_repair_links.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kanban_repair_links.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

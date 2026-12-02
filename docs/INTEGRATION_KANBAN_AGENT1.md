@@ -365,7 +365,8 @@ task action.
 
 The bridge writes state; the read side answers "what does card X say, and where is
 the link?" without hand-reading four files. Both live in Agent1 and are read-only
-except the repair subcommands (`sync-descriptions`, `backfill-links`, `purge`),
+except the repair subcommands (`sync-descriptions`, `backfill-links`,
+`repair-links`, `purge`),
 which preview first and only write when explicitly told to, and `start`, which
 writes one thing: the issue status that the board derives a column from.
 
@@ -380,6 +381,7 @@ writes one thing: the issue status that the board derives a column from.
 | `kanban sync-descriptions [--dry-run]` | same → `sync_descriptions` | fills EMPTY issue fields from the card body (backfill for issues created before the bridge carried the body); never overwrites text; blocked in plan mode |
 | `kanban purge [apply\|undo\|backups] [--board ID]` | same → `harnessfix/kanban_purge.py:plan_purge` / `apply_purge` / `restore_board` | deletes meaningless cards — exact placeholders (`x`, `bench`, `high`…) and pytest temp-path titles. **Read-only preview by default**; writes only on `apply`; `undo` restores the last backup and is itself undoable; `backups` lists them; blocked in plan mode |
 | `kanban backfill-links [--dry-run] [--apply-closed] [--board ID]` | same → `backfill_card_links` | creates the missing issue for cards the bridge **never linked** (typed into the board JSON, restored from a backup, older than the sync). Those cards have no `kanban:<card>` location and no id-map entry, so every later message for them — update, move, delete, **work** — resolves to nothing and is consumed as a quiet no-op. Replays the bridge's own CREATE path per card, so the link lands in both places the bridge reads. Skips linked cards (re-runnable), fixture junk, and cards in a closed column unless `--apply-closed` (then they inherit the closed status instead of reopening). Blocked in plan mode |
+| `kanban repair-links [--apply] [--only all\|dead\|broken] [--prune-locations]` | same → `repair_links` | the write side of `junk`: drops id-map links that can never resolve again. **Read-only preview by default**; `--apply` writes. A **broken** link with one live end keeps that end — the map entry is a cache, so a live issue survives (deleting it would orphan real work), and a live card reads as never-bridged so `backfill-links` can give it a fresh issue. A **dead** link is junk and its pair goes in **both** directions, since a half-dropped pair recreates the asymmetry one pass later. The ledger's `kanban:<card>` location is kept unless `--prune-locations`: it is the durable copy the map heals from, so a card that returns (purge undo, restored backup) re-links instead of being backfilled as a duplicate. Refuses to write when no live card or no live issue is visible, because on that reading every link looks dead. Blocked in plan mode only when `--apply`; a preview is always allowed |
 
 The module runs standalone too (`python harnessfix/kanban_inspect.py card <id>`),
 but **not** as `python -m harnessfix.kanban_inspect` — that form is refused by the

@@ -13,6 +13,7 @@ Subcommands:
     kanban keys
     kanban sync-descriptions [--dry-run]   (mutating)
     kanban backfill-links [--dry-run] [--apply-closed] [--board ID]  (mutating)
+    kanban repair-links [--apply] [--only all|dead|broken]  (mutating)
     kanban purge [apply | undo | backups] [--board ID]
 
 Mutating subcommands are blocked in plan mode, matching ``issue add/resolve``.
@@ -73,6 +74,18 @@ _KANBAN_HELP = """kanban - Inspect the Kanban ↔ Agent1 bridge (one card, both 
       issue behind it, so update/move/delete/work are all consumed as no-ops.
       Skips cards that are already linked, fixture junk, and cards in a closed
       column (pass --apply-closed to bridge those with the closed status).
+
+  kanban repair-links [--apply] [--only all|dead|broken] [--prune-locations]
+      Prune id-map links that can never resolve again. Read-only preview by
+      default; --apply writes. A link with one end ALIVE keeps that end: the
+      map entry is a cache, so a live issue survives (deleting it would orphan
+      real work). A link with BOTH ends gone is junk and its pair is dropped
+      whole, in both directions, because a half-dropped pair recreates the bug.
+      The ledger's kanban:<card> location is kept unless you pass
+      --prune-locations — it is the durable copy the map heals from, so a card
+      that comes back (purge undo, restored backup) still re-links instead of
+      being backfilled as a duplicate. Refuses to write when no live card or no
+      live issue is visible, since on that reading every link looks dead.
 
   kanban purge [apply | undo | backups] [--board ID]
       Delete meaningless cards — placeholder titles ("x", "bench", "high"…) and
@@ -162,6 +175,32 @@ class KanbanCommand(Command):
                         f"  skipped {entry['card_id']} ({entry['title']!r}): "
                         f"{entry['reason']}"
                     )
+            _show({k: v for k, v in summary.items() if k != "results"})
+        elif sub == "repair-links":
+            apply_now = "--apply" in rest
+            if apply_now and is_plan_mode(agent.mode):
+                self.error(
+                    "kanban repair-links --apply is blocked in plan mode "
+                    "(read-only session). A preview still works."
+                )
+                return True
+            only = "all"
+            if "--only" in rest:
+                i = rest.index("--only")
+                if i + 1 < len(rest):
+                    only = rest[i + 1]
+            if only not in ("all", "dead", "broken"):
+                self.error(
+                    f"--only must be all, dead or broken (got {only!r})"
+                )
+                return True
+            summary = ki.repair_links(
+                dry_run=not apply_now,
+                only=only,
+                prune_locations="--prune-locations" in rest,
+            )
+            if summary["refused"]:
+                self.error(f"refused: {summary['refused']}")
             _show({k: v for k, v in summary.items() if k != "results"})
         elif sub == "purge":
             self._cmd_purge(rest, agent)
