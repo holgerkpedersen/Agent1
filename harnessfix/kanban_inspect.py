@@ -201,6 +201,28 @@ def load_board(board_id: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _all_board_card_ids() -> set[str]:
+    """Every card id on **every** board in the catalog, not just the active one.
+
+    ``.card_id_map.json`` is shared by all boards, so liveness must be judged
+    against the whole catalog: a card sitting on a side board is alive even
+    when the active board has never heard of it.
+    """
+    found: set[str] = set()
+    for bid in board_ids():
+        board = load_board(bid)
+        cards = board.get("cards")
+        if isinstance(cards, dict):
+            for cid, card in cards.items():
+                if isinstance(card, dict):
+                    found.add(str(card.get("id") or cid))
+        elif isinstance(cards, list):
+            for card in cards:
+                if isinstance(card, dict) and card.get("id"):
+                    found.add(str(card["id"]))
+    return found
+
+
 def board_view(board_id: Optional[str] = None) -> dict[str, Any]:
     """Frames with their titles and cards — the shape a human reads a board in."""
     bid = board_id or active_board_id()
@@ -626,12 +648,13 @@ def queue_status(limit: int = 10) -> dict[str, Any]:
 
 
 def map_status() -> dict[str, Any]:
-    """Health of ``.card_id_map.json`` against the ledger and the active board."""
+    """Health of ``.card_id_map.json`` against the ledger and the board catalog."""
     id_map = kb._load_id_map()
     issues = issue_store.load_issues()
     issue_ids = {i.get("id") for i in issues}
-    board = board_view()
-    live_cards = {c["id"] for frame in board["frames"] for c in frame["cards"]}
+    # The map is shared by all boards, so "stale" must mean gone from every
+    # board — active-board-only liveness mislabels live side-board cards.
+    live_cards = _all_board_card_ids()
 
     card_keys = [k for k in id_map if not str(k).startswith("iss-")]
     issue_keys = [k for k in id_map if str(k).startswith("iss-")]
@@ -664,7 +687,11 @@ def junk_audit() -> dict[str, Any]:
 
     * **dead links** — ``.card_id_map.json`` entries whose card is on no board
       and whose issue is in no ledger (the indices are the junk that survives
-      after the card itself is gone), and
+      after the card itself is gone).  "No board" means **no** board, not just
+      the active one: the map spans the whole catalog, so a card that lives on
+      a side board is not dead junk.  A card key whose card is gone while its
+      issue still lives is *not* counted here — it is reported separately as a
+      broken link, because deleting the index would orphan a real issue; and
     * **dead-letter payloads** — queued messages that retried to exhaustion
       while still carrying the junk title/body.
 
@@ -689,17 +716,32 @@ def junk_audit() -> dict[str, Any]:
     # Dead links: neither end of the mapping exists any more.
     id_map = kb._load_id_map()
     issue_ids = {i.get("id") for i in issue_store.load_issues()}
-    live_cards = {c["id"] for frame in board["frames"] for c in frame["cards"]}
+    # Cards across the WHOLE board catalog — the id map spans every board, so
+    # judging liveness against the active board alone reports live links as
+    # dead and invites a repair that would orphan the issue behind them.
+    live_cards = _all_board_card_ids()
     dead_links = []
+    broken_links = []
     for key, value in id_map.items():
         key, value = str(key), str(value)
-        if key.startswith("iss-"):
-            if key not in issue_ids:
-                dead_links.append(
-                    {"kind": "issue→card", "key": key, "value": value}
-                )
-        elif key not in live_cards:
-            dead_links.append({"kind": "card→issue", "key": key, "value": value})
+        is_issue_key = key.startswith("iss-")
+        # Which end is this key, and which is the value it points at?
+        if is_issue_key:
+            key_alive, other_alive = key in issue_ids, value in live_cards
+        else:
+            key_alive, other_alive = key in live_cards, value in issue_ids
+        if key_alive and other_alive:
+            continue  # healthy link — nothing to report
+        entry = {
+            "kind": "issue→card" if is_issue_key else "card→issue",
+            "key": key,
+            "value": value,
+        }
+        # Both ends gone = junk. One end alive = a link to repair, and deleting
+        # it would orphan whichever end still exists.
+        (dead_links if not key_alive and not other_alive else broken_links).append(
+            entry
+        )
 
     # Dead-letter payloads still carrying a junk title or out-of-repo location.
     dead_junk = []
@@ -726,12 +768,14 @@ def junk_audit() -> dict[str, Any]:
 
     return {
         "board_cards_checked": board["card_count"],
-        "junk_cards": junk_cards,
         "dead_links": dead_links,
+        "broken_links": broken_links,
+        "junk_cards": junk_cards,
         "dead_letter_junk": dead_junk,
         "totals": {
             "junk_cards": len(junk_cards),
             "dead_links": len(dead_links),
+            "broken_links": len(broken_links),
             "dead_letter_junk": len(dead_junk),
         },
     }
@@ -1091,7 +1135,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser(
         "junk",
-        help="read-only audit: junk cards, dead links, junk dead letters",
+        help=(
+            "read-only audit: junk cards, dead links (both ends gone), "
+            "broken links (one end alive), junk dead letters"
+        ),
     )
 
     p_sync = sub.add_parser(

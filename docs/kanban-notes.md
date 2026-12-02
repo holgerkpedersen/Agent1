@@ -62,6 +62,17 @@ Queues empty both ways; junk cards 0; dead letters 10 inbound + 6 outbound, all
 historical (`retry_count` 3) — live ones resolve to issues already
 resolved/done.
 
-41 dead map links (`.card_id_map.json` -> deleted issues); no supported prune
-tool exists. 10 unlinked board cards are ALL in Finished, so `backfill-links`
-skips them by design (`--apply-closed` only). No action taken.
+Map links: an earlier note here said "41 dead map links". That count was wrong
+— `junk_audit` judged card liveness against the **active** board only, while
+`.card_id_map.json` is shared by the whole catalog. Re-audited with all boards
+counted, the 41 split into two very different piles:
+
+* **12 dead links (6 card↔issue pairs)** — both ends gone (deleted issues from
+  `iss-best-effort-except-*` / `iss-dup-*` / `iss-cat-*` fixtures). Safe junk.
+* **44 broken links** — one end still alive (mostly a live `iss-general-kanban_*`
+  or `iss-e2e-test-*` whose card is gone). Deleting these would orphan real
+  issues; they want a repair, not a purge.
+
+No supported prune tool exists for either pile. 10 unlinked board cards are ALL
+in Finished, so `backfill-links` skips them by design (`--apply-closed` only).
+No action taken.
