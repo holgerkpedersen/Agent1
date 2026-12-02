@@ -326,17 +326,59 @@ class WorkspaceScopeViolation:
         return f"WorkspaceScopeViolation({self.token!r} -> {self.resolved!r})"
 
 
+def _is_windows_switch(token: str) -> bool:
+    """True for an ``cmd.exe``/``findstr`` style SWITCH such as ``/n`` or ``/c:x``.
+
+    A command may arrive with ``/``-prefixed SWITCHES: ``findstr /n x file.txt``
+    and ``... | findstr /c:"passed"`` are ordinary commands, and on Windows
+    ``os.path.isabs`` reports their switches as absolute locations (it resolves
+    them to ``C:\\n`` / ``C:\\c:"passed"``).  Treating those as paths refused the
+    command as a cross-workspace reach, so the run tool rejected ``findstr``
+    (CI: ``test_permissive_fallback_keeps_non_allowlisted_commands_running``
+    and the piped ``--lf | findstr`` case in the elapsed-budget test).
+
+    The check is deliberately host-independent: the same command text reaches
+    this scanner on a POSIX runner, where the token is a genuine absolute path
+    and would be refused there instead.  So the decision is made by SHAPE, not
+    by ``os.name``:
+
+    * a single leading ``/``, a short (1-2 char) alphanumeric flag, and no
+      separator anywhere in the token — ``/n``, ``/c``, ``/q``, ``/c:x``;
+    * leading drive-relative spelling in a command context — ``/c:"passed"``.
+
+    Everything else stays a path: ``/usr/bin/python``, ``/etc/passwd``,
+    ``//host/share`` (UNC), ``/dev/null`` and any token with a further
+    separator, so real POSIX locations are still scanned and refused.
+    """
+    if not token.startswith("/") or token.startswith(("//", "\\\\")):
+        return False
+    body = token[1:]
+    if not body or any(sep in body for sep in ("/", "\\")):
+        return False
+    # ``/c:"passed"`` — a drive-relative spelling, or a ``flag:value`` switch.
+    head, colon, _rest = body.partition(":")
+    if colon and head.isalnum() and len(head) <= 2:
+        return True
+    # ``/n``, ``/q``: a one- or two-character switch.  A real POSIX root is
+    # never that short (``/tmp``, ``/usr``, ``/etc`` are longer), so nothing a
+    # command could legitimately point into is swallowed here.
+    return body.isalnum() and len(body) <= 2
+
+
 def _looks_like_path(token: str) -> bool:
     """True when *token* can plausibly name a filesystem location.
 
     Absolute forms (``C:\\x``, ``/usr/x``, ``\\\\host\\share``, ``~/x``) and
     ``..``-relative forms count.  A bare word never does, so ordinary
-    arguments and flags cost nothing to scan.
+    arguments and flags cost nothing to scan — and neither does a Windows
+    command switch (:func:`_is_windows_switch`).
     """
     if not token or len(token) < 2:
         return False
     if token.startswith(("../", "..\\", "~/", "//", "\\\\")):
         return True
+    if _is_windows_switch(token):
+        return False
     return os.path.isabs(token)
 
 
@@ -373,8 +415,19 @@ def _walk_path_tokens(raw: str) -> Iterable[str]:
 
 
 def _resolve_token(token: str, base_dir: str) -> str:
-    """Absolute, canonical form of *token* (relative tokens use *base_dir*)."""
-    expanded = os.path.expanduser(token)
+    """Absolute, canonical form of *token* (relative tokens use *base_dir*).
+
+    A command may reach this scanner with Windows separators even on a POSIX
+    host — a fixture that builds ``f"{repo}\\tests"`` or a documented
+    ``dir\\file`` command does exactly that.  ``os.path`` has no idea that
+    ``\\`` is a separator on Linux, so the token kept its backslashes and
+    canonicalised to ``/tmp/x/kanban\\tests``: a path INSIDE the allowed root
+    then read as an escape (CI: ``test_scan_allows_a_granted_workspace`` and
+    ``test_scan_catches_a_relative_escape``).  Normalising to the host
+    separator first makes containment host-independent.
+    """
+    text = token if os.sep == "\\" else token.replace("\\", "/")
+    expanded = os.path.expanduser(text)
     if not os.path.isabs(expanded):
         expanded = os.path.join(base_dir or os.getcwd(), expanded)
     return canonical(expanded)

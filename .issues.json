@@ -898,7 +898,7 @@
     "locations": [
       "kanban:33e652cef1f34b7fb4395857a73e4db7"
     ],
-    "status": "wontfix",
+    "status": "resolved",
     "autonomy_level": 1,
     "evidence": "Use playwright to find jobs fitting my CV on https://jobindex.dk My CV is already on the site. I login with a Google Account, but you are not allowed to log in, så you can work on it while I am logged in to the site.\n[note] not an Agent1 task - tracked on the Kanban board (card 33e652ce 'Playwright on https://jobindex.dk'); worked by hand on jobindex.dk. Ledger mirror closed without touching the board card.",
     "suggested_approach": "Use playwright to find jobs fitting my CV on http://jobindex.dk My CV is already on the site. I login with a Google Account, but you are not allowed to log in, så you can work on it while I am logged in to the site.",

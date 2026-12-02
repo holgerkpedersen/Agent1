@@ -58,6 +58,39 @@ def test_transient_paths_are_not_flagged_stale(tmp_path):
     assert find_stale_decisions(tmp_path, decisions) == []
 
 
+def test_machine_local_env_refs_are_not_flagged_stale(tmp_path):
+    """Regression (CI): decision #350 is about editing ``.env``.
+
+    ``.env`` is gitignored, so a fresh CI checkout never has it and the audit
+    reported #350 as a stale reference on every run.  A gitignored file is
+    machine-local state: its absence cannot mean the decision went stale.
+    """
+    decisions = [_decision("350", [".env"])]
+    assert find_stale_decisions(tmp_path, decisions) == []
+
+
+def test_env_template_is_still_verified(tmp_path):
+    """``.env.example`` is TRACKED, so its absence must still be reported."""
+    decisions = [_decision("001", [".env.example"])]
+    stale = find_stale_decisions(tmp_path, decisions)
+    assert [d["id"] for d in stale] == ["001"]
+
+
+def test_credential_material_is_not_flagged_stale(tmp_path):
+    """Gitignored key material is never present in a fresh checkout."""
+    decisions = [
+        _decision("001", ["deploy/key.pem", "deploy/id_ed25519", "certs/s.pfx"])
+    ]
+    assert find_stale_decisions(tmp_path, decisions) == []
+
+
+def test_a_tracked_file_sharing_the_env_prefix_is_still_checked(tmp_path):
+    """Only the exact gitignored names are exempt, not every ``.env*``."""
+    decisions = [_decision("001", [".envrc"])]
+    stale = find_stale_decisions(tmp_path, decisions)
+    assert [d["id"] for d in stale] == ["001"]
+
+
 def test_transient_lookalike_dir_is_still_checked(tmp_path):
     """Only the exact transient directory names are exempt — a real top-level
     file whose name merely starts with one is still verified."""

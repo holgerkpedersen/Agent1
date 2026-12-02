@@ -205,6 +205,48 @@ def test_scan_ignores_flags_and_bare_words(other_repo) -> None:
     assert wg.find_scope_violation("python -m pytest -q tests", [other_repo]) is None
 
 
+# ── command switches vs. real paths (host-independent) ─────────────────────
+
+
+def test_scan_ignores_windows_style_switches(other_repo) -> None:
+    """Regression (CI): ``findstr /n x file.txt`` must not be a scope escape.
+
+    On Windows ``os.path.isabs("/n")`` is True (it resolves to ``C:\\n``), so
+    the scanner refused an ordinary command and the run tool never started it.
+    The same command text reaches the scanner on a POSIX runner, where ``/n``
+    looks like a real absolute path — so the test pins the SHAPE rule, which
+    must behave identically on both hosts.
+    """
+    assert wg.find_scope_violation("findstr /n x file.txt", [other_repo]) is None
+    assert (
+        wg.find_scope_violation('findstr /c:"passed" file.txt', [other_repo]) is None
+    )
+
+
+def test_scan_ignores_a_switch_inside_a_pipeline(other_repo) -> None:
+    """The piped form from the elapsed-budget test: ``... | findstr /c:"passed"``."""
+    cmd = 'python -m pytest --lf -q --no-cov 2>&1 | findstr /c:"passed"'
+    assert wg.find_scope_violation(cmd, [other_repo]) is None
+
+
+def test_scan_still_flags_real_posix_locations(other_repo) -> None:
+    """The switch exemption must not swallow genuine absolute paths."""
+    for cmd in ("cat /etc/passwd", "python -m pytest /usr/bin/x"):
+        assert wg.find_scope_violation(cmd, [other_repo]) is not None, cmd
+
+
+def test_scan_treats_backslash_paths_as_one_location_on_posix(other_repo) -> None:
+    """Regression (CI): a Windows-separated path inside the root is not an escape.
+
+    ``os.path`` on Linux does not know ``\\`` is a separator, so
+    ``{repo}\\tests`` canonicalised to ``/tmp/x/kanban\\tests`` and read as
+    outside the allowed root — refusing exactly the path that was allowed.
+    """
+    cmd = f"python -m pytest {other_repo}\\tests"
+    assert wg.find_scope_violation(cmd, [other_repo]) is None
+    assert wg.find_scope_violation(cmd, [other_repo], base_dir=other_repo) is None
+
+
 def test_scan_exempts_system_locations(other_repo) -> None:
     exempt = wg.default_exempt_paths(None)
     temp_dir = tempfile.gettempdir()

@@ -856,10 +856,48 @@ _TRANSIENT_TOP_DIRS = frozenset(
 )
 
 
+#: Top-level FILES that are gitignored machine-local state rather than
+#: repository files (see .gitignore).  A decision may legitimately name one —
+#: decision #350 is about editing ``.env`` — but no fresh checkout has it, so
+#: "the file is absent" says nothing about whether the decision went stale.
+#: ``.env.example`` is deliberately NOT here: it is tracked (``!.env.example``)
+#: and a reference to it must still be verified.
+_TRANSIENT_TOP_FILES = frozenset(
+    {
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".env.development",
+        ".env.test",
+        "mcp.json",
+    }
+)
+
+#: Suffixes of gitignored credential material (private keys, certificates).
+#: Recorded as a path fragment, never as a secret value.
+_TRANSIENT_SUFFIXES = (".pem", ".key", ".pfx", ".p12")
+
+
 def _is_transient_ref(path: str) -> bool:
-    """True for a workspace-relative path under a generated/machine-local tree."""
+    """True for a generated/machine-local, gitignored workspace-relative path.
+
+    Two classes count, and both are "the checkout legitimately lacks this":
+    a path under a generated tree (:data:`_TRANSIENT_TOP_DIRS`) and a
+    gitignored credential/env file (:data:`_TRANSIENT_TOP_FILES`).
+    """
     parts = Path(str(path).replace("\\", "/")).parts
-    return bool(parts) and parts[0] in _TRANSIENT_TOP_DIRS
+    if not parts:
+        return False
+    name = parts[-1]
+    if name == ".env.example":  # tracked template, must stay verifiable
+        return False
+    if len(parts) == 1 and name in _TRANSIENT_TOP_FILES:
+        return True
+    if name.startswith("id_ed25519"):
+        return True
+    if name.lower().endswith(_TRANSIENT_SUFFIXES):
+        return True
+    return parts[0] in _TRANSIENT_TOP_DIRS
 
 
 def find_stale_decisions(

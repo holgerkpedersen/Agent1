@@ -105,13 +105,21 @@ def canonical(path: str | os.PathLike[str] | None) -> str:
     ``realpath`` resolves symlinks and a Windows 8.3 short name to its long
     form, and ``normcase`` folds case and separators, so the paths printed by
     ``git``, ``dir`` and the shell all compare equal.
+
+    The case fold is applied on EVERY host, not just Windows: ``normcase`` is
+    a no-op on POSIX, so ``C:\\Dev\\Kanban`` folded but ``/tmp/KANBAN`` did
+    not, and naming the workspace in a different case found nothing
+    (CI: ``test_workspace_name_ignores_trailing_separator_and_case``).  This
+    is a *comparison* form, never a path used for I/O, and the module's
+    contract is that a wrong match can mislabel a root but never move a write.
     """
     if not path:
         return ""
     try:
-        return os.path.normcase(os.path.realpath(os.path.abspath(str(path))))
+        folded = os.path.normcase(os.path.realpath(os.path.abspath(str(path))))
     except (TypeError, ValueError, OSError):
         return ""
+    return folded.lower()
 
 
 def normalize_alias(name: str | None) -> str:

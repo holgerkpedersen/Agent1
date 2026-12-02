@@ -1,7 +1,7 @@
-knowledge graph  (4 sections, 39 entries)
+knowledge graph  (4 sections, 41 entries)
 source: agent_memory.json
 
-► facts  (19)
+► facts  (21)
 ├── kg-command — kg (kg_cmd.py) adds/shows/removes
 │       _knowledge_graph entries {section: {key:
 │       {value, ts}}}; each mutation calls
@@ -80,9 +80,41 @@ source: agent_memory.json
 │       _is_dangerous_filename/_shadowing_stdlib_dir/_find_safe_subpackage
 │       stop writes that shadow stdlib or escape
 │       the package. · 2026-12-01T19:11:32+00:00
-└── pytest-gate — pytest_gate.py is_scratch_path + FullRunGate +
-        full_suite_timeout decide real changes, scale
-        the budget. · 2026-12-01T19:11:32+00:00
+├── pytest-gate — pytest_gate.py is_scratch_path + FullRunGate +
+│       full_suite_timeout decide real changes, scale
+│       the budget. · 2026-12-01T19:11:32+00:00
+├── issue-33e652ce — Kanban card
+│       33e652cef1f34b7fb4395857a73e4db7
+│       ('Playwright on https://jobindex.dk', tags
+│       jobindex/playwright) is NOT an Agent1
+│       implementation task. Its only Agent1
+│       footprint is the ledger mirror
+│       iss-general-kanban_33e652cef1f34b7fb4395857a73e4db7
+│       in .issues.json, closed wontfix 2026-12-02
+│       via harnessfix.issues.resolve(). The board
+│       card stays open in
+│       C:\Dev\Kanban\data\board-agent1.json.
+│       · 2026-12-02T13:22:11+00:00
+└── issue-resolve-always-syncs — harnessfix.issues.resolve()
+        ALWAYS calls
+        _enqueue_sync('issue_resolve')
+        for every resolved issue; there
+        is no opt-out parameter. To
+        close a ledger row without
+        touching a live Kanban card,
+        force KANBAN_SYNC_ENABLED=0
+        in-process
+        (kanban_bridge.sync_enabled
+        reads process env before repo
+        .env) and confirm the outbox
+        file count is unchanged. Fixing
+        a row by hand risks drifting
+        from resolve() semantics:
+        status, resolved_at, evidence
+        [note] via
+        kanban_bridge._with_evidence_note,
+        and
+        _release_claim_for_resolved. · 2026-12-02T13:22:11+00:00
 
 ► files  (10)
 ├── agent_core/agent.py — AgentCore (~464): state stores (~522:

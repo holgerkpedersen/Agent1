@@ -7778,5 +7778,25 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "374",
+    "date": "2026-12-02T14:04:28+00:00",
+    "title": "Change tests/test_decisions_review.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_decisions_review.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_decisions_review.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_decisions_review.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

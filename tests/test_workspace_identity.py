@@ -55,6 +55,16 @@ def test_canonical_of_empty_is_empty() -> None:
     assert wi.canonical("") == ""
 
 
+def test_canonical_folds_case_on_every_host(tmp_path: Path) -> None:
+    """Regression (CI): ``normcase`` is a no-op on POSIX.
+
+    The comparison form must fold case regardless of host, or naming a
+    workspace in a different case finds nothing on Linux while it works on
+    Windows.
+    """
+    assert wi.canonical(tmp_path) == wi.canonical(str(tmp_path).upper())
+
+
 # ── the alias table ─────────────────────────────────────────────────────────
 
 
