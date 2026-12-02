@@ -98,11 +98,18 @@ def _dotenv_workspace(start: str | os.PathLike[str] | None = None) -> str:
     also exported it in the shell.
 
     The file is discovered the way ``config._load_env_file`` discovers it: from
-    *start* (the working directory by default) upward.  That direction matters —
-    a launcher started outside a checkout (e.g. the native ``agent1.exe``
-    double-click case) walks its own folder upward and does NOT inherit an
-    unrelated ``.env``, so the "started elsewhere, still use the checkout"
-    contract keeps holding.
+    *start* (the working directory by default) upward.  The walk deliberately
+    stops at the first ``.env`` it finds, so an unrelated ``.env`` in some other
+    folder cannot hijack the workspace.
+
+    When the walk finds nothing, the **checkout's own** ``.env`` is the last
+    resort.  Without that fallback a launcher started outside a checkout (the
+    native ``agent1.exe`` double-click case: cwd is e.g. ``C:\\Users\\<me>``)
+    never saw ``.env`` at all and silently fell back to the checkout root,
+    which made the documented setting read as dead for exactly the launch mode
+    it exists for.  The bounded fallback keeps both halves of the contract:
+    "started elsewhere, still use the checkout" AND "the checkout's configured
+    root is honoured".
     """
     try:
         candidate_dir = Path.cwd() if start is None else Path(start)
@@ -114,8 +121,15 @@ def _dotenv_workspace(start: str | os.PathLike[str] | None = None) -> str:
             return _read_dotenv_value(candidate, WORKSPACE_ENV)
         parent = candidate_dir.parent
         if parent == candidate_dir:
-            return ""
+            break
         candidate_dir = parent
+    # Nothing on the path from *start* upward: fall back to the checkout's own
+    # ``.env`` only (never a bare ancestor walk, which could pick up an
+    # unrelated file).
+    repo_env = Path(_repo_root()) / ".env"
+    if repo_env.is_file():
+        return _read_dotenv_value(repo_env, WORKSPACE_ENV)
+    return ""
 
 
 def _normalise(raw: str | os.PathLike[str] | None) -> str:

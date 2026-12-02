@@ -289,7 +289,61 @@ def test_bad_dotenv_root_is_ignored_not_used(tmp_path, monkeypatch) -> None:
     assert _norm(got) != _norm(tmp_path / "gone")
 
 
+def test_checkout_dotenv_is_used_when_launched_from_elsewhere(
+    proj, tmp_path, monkeypatch
+) -> None:
+    """A launch outside the checkout must still honour the checkout's ``.env``.
+
+    The double-click case: cwd is somewhere unrelated (``C:\\Users\\<me>``), so
+    an upward walk from cwd finds nothing and the resolver silently fell back to
+    the checkout root — the documented setting read as dead for exactly the
+    launch mode it exists for.
+
+    ``_repo_root`` is redirected at a tmp dir so no real ``.env`` is touched.
+    """
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".env").write_text(f"{WORKSPACE_ENV}={proj}\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    monkeypatch.setattr(ws_mod, "_repo_root", lambda: str(checkout))
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+
+    assert _norm(resolve_workspace(None, cwd=str(elsewhere))) == _norm(proj)
+
+
+def test_unrelated_dotenv_does_not_hijack_via_checkout_fallback(
+    proj, tmp_path, monkeypatch
+) -> None:
+    """The fallback reads the checkout's ``.env`` ONLY — never a stray ancestor.
+
+    A ``.env`` in the directory the agent was launched from must win, so the
+    fallback cannot leak a workspace in from somewhere further up.
+    """
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".env").write_text(
+        f"{WORKSPACE_ENV}={tmp_path / 'checkout-root'}\n", encoding="utf-8"
+    )
+    stale = tmp_path / "checkout-root"
+    stale.mkdir()
+    launcher = tmp_path / "launcher"
+    launcher.mkdir()
+    (launcher / ".env").write_text(f"{WORKSPACE_ENV}={proj}\n", encoding="utf-8")
+
+    monkeypatch.setattr(ws_mod, "_repo_root", lambda: str(checkout))
+    monkeypatch.delenv(WORKSPACE_ENV, raising=False)
+
+    assert _norm(resolve_workspace(None, cwd=str(launcher))) == _norm(proj)
+
+
 def test_configured_workspace_is_empty_without_a_setting(tmp_path, monkeypatch) -> None:
+    # Hermetic: ``_repo_root`` is redirected at a tmp dir because the checkout's
+    # own ``.env`` is now a real fallback source.  Without this stub the test
+    # only passes on a machine with no configured root — it was passing by
+    # accident, not by asserting the rule.
+    monkeypatch.setattr(ws_mod, "_repo_root", lambda: str(tmp_path / "checkout"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(WORKSPACE_ENV, raising=False)
     assert ws_mod.configured_workspace() == ""
@@ -319,6 +373,10 @@ def test_startup_workspace_forwards_default_when_nothing_is_configured(
     tmp_path, monkeypatch
 ) -> None:
     """The launcher contract: started outside a checkout, still use the checkout."""
+    # Hermetic for the same reason as above: the checkout's own ``.env`` is a
+    # real fallback source, so "nothing is configured" must be pinned, not
+    # assumed.
+    monkeypatch.setattr(ws_mod, "_repo_root", lambda: str(tmp_path / "checkout"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(WORKSPACE_ENV, raising=False)
     default = ws_mod.historical_default_workspace()

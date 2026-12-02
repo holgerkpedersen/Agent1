@@ -338,7 +338,10 @@ The workspace is the root every tool resolves relative paths against. One
 precedence chain decides it (`agent_core/workspace.py`):
 
 1. `--workspace PATH` on the command line
-2. `AGENT_WORKSPACE_ROOT` from `.env` / the environment
+2. `AGENT_WORKSPACE_ROOT` from the environment or from a `.env` file — the
+   nearest one walking up from the launch directory, falling back to this
+   checkout's own `.env`, so the setting works even when Agent1 is started from
+   somewhere else (a double-clicked launcher, `C:\Users\<me>`)
 3. the current directory, when it is a project (`.git/` or `pyproject.toml`)
 4. this repository's root — the fallback that keeps existing setups working
 

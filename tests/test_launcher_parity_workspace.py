@@ -90,6 +90,21 @@ def _run_from_launcher_dir(
     )
 
 
+def _expected_workspace() -> Path:
+    """The root this checkout resolves to: its configured root, else the checkout.
+
+    The launcher's real obligation is to reach the *same* answer ``agent.py``
+    reaches from a foreign cwd -- which is this checkout's configured
+    ``AGENT_WORKSPACE_ROOT`` when one is set, and the checkout itself only when
+    none is.  Asserting ``== REPO`` unconditionally encoded the un-configured
+    case as if it were the contract, so it failed on any machine that actually
+    sets the documented variable (the case the setting exists for).
+    """
+    from agent_core.workspace import configured_workspace
+
+    return Path(configured_workspace() or str(REPO))
+
+
 def _printed_workspace(completed: subprocess.CompletedProcess[str]) -> str:
     match = _WORKSPACE_RE.search(completed.stdout)
     if not match:
@@ -118,9 +133,10 @@ def test_exe_adopts_the_repo_workspace_when_started_elsewhere(
         f"launcher exited {completed.returncode}; stderr={completed.stderr[:2000]!r}"
     )
     workspace = _printed_workspace(completed)
+    expected = _expected_workspace()
     assert os.path.normcase(os.path.abspath(workspace)) == os.path.normcase(
-        os.path.abspath(str(REPO))
-    ), f"launcher adopted {workspace!r}, expected the checkout {str(REPO)!r}"
+        os.path.abspath(str(expected))
+    ), f"launcher adopted {workspace!r}, expected {str(expected)!r}"
 
 
 @needs_exe
