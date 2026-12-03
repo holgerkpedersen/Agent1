@@ -122,6 +122,53 @@ class TestResolveOutput:
         assert resolve_output(tmp_path, str(target)) == str(target)
 
 
+class TestReplQuotedArguments:
+    """Regression: the REPL tokenizes with ``shlex.split(..., posix=False)``,
+    which KEEPS the quotes, so a pasted Windows path arrived as
+    ``'"C:\\dir\\x.md"'``.  Joined into the path it made ``open()`` fail with
+    ``OSError: [Errno 22] Invalid argument`` (``plan <analysis> <plan>``)."""
+
+    def test_find_input_strips_double_quotes(self, tmp_path):
+        p = tmp_path / "analysis.md"
+        p.write_text("x", encoding="utf-8")
+        assert find_input(tmp_path, f'"{p}"') == str(p)
+
+    def test_find_input_strips_single_quotes(self, tmp_path):
+        p = tmp_path / "analysis.md"
+        p.write_text("x", encoding="utf-8")
+        assert find_input(tmp_path, f"'{p}'") == str(p)
+
+    def test_find_input_quoted_bare_name_falls_back_to_run_folder(self, tmp_path):
+        run = new_run_dir(tmp_path, now=datetime(2026, 8, 15, 11, 0, 0))
+        (run / "project_analysis.md").write_text("a", encoding="utf-8")
+        assert find_input(tmp_path, '"project_analysis.md"') == str(
+            run / "project_analysis.md"
+        )
+
+    def test_find_input_unquoted_unchanged(self, tmp_path):
+        p = tmp_path / "analysis.md"
+        p.write_text("x", encoding="utf-8")
+        assert find_input(tmp_path, str(p)) == str(p)
+
+    def test_resolve_output_strips_quotes(self, tmp_path):
+        target = tmp_path / "out dir" / "plan.txt"
+        assert resolve_output(tmp_path, f'"{target}"') == str(target)
+
+    def test_resolve_output_quoted_bare_name_is_still_bare(self, tmp_path):
+        out = Path(resolve_output(tmp_path, '"plan.txt"'))
+        assert out.name == "plan.txt"
+        assert out.parent.parent.name == DOCS_DIR_NAME
+
+    def test_strip_quotes_helper(self):
+        from agent_core.commands.doc_paths import strip_quotes
+
+        assert strip_quotes('"a b"') == "a b"
+        assert strip_quotes("'a b'") == "a b"
+        assert strip_quotes("a b") == "a b"
+        assert strip_quotes('"a') == '"a'  # unbalanced: untouched
+        assert strip_quotes("") == ""
+
+
 class TestRunDirFiltering:
     """Regression: a stray non-timestamp directory under .docs/ (e.g.
     __pycache__) sorted after every real stamp and lexicographic max()

@@ -5,6 +5,7 @@ import os
 import re
 
 from .base import Command, read_stdin
+from .doc_paths import strip_quotes
 from agent_core import workspace_path
 
 from typing import TYPE_CHECKING
@@ -185,8 +186,10 @@ class AnalyzeCommand(Command):
             # handles the workspace root.
             path = workspace_path(agent.workspace)
         else:
-            path = parts[0]
-        output_file = parts[1] if len(parts) > 1 else None
+            # The REPL's shlex.split(posix=False) keeps the quotes — strip them
+            # or they end up inside the path ("File not found"/Errno 22).
+            path = strip_quotes(parts[0])
+        output_file = strip_quotes(parts[1]) if len(parts) > 1 else None
 
         ws = workspace_path(agent.workspace)
         resolved = (

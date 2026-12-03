@@ -54,7 +54,7 @@ from .base import (
     set_autonomous,
     stop_requested,
 )
-from .doc_paths import latest_run_dir, new_run_dir
+from .doc_paths import find_doc, latest_run_dir, new_run_dir
 from .reasoning_strip import dedupe_repeated_sections, extract_section, strip_reasoning
 from agent_core import to_windows_path
 from agent_core.workspace import describe_target_divergence
@@ -948,6 +948,80 @@ class WorkflowCommand(Command):
             " (git-ignored) — one folder per run; the newest run is found by readers."
         )
 
+    #: Flags whose value is a path (not inline prose). ``--from`` may carry a
+    #: space-separated path, so it is joined BEFORE this set is consulted.
+    _PATH_FLAGS = frozenset(
+        {"--workspace", "--taskplan", "--analysis", "--plan", "--entities"}
+    )
+
+    @staticmethod
+    def _split_flag_path(value: str) -> list[str]:
+        """Split a flag value into the path it names and the flags after it.
+
+        A relative path may contain spaces (``plan v2.md``), so the value is
+        joined with the following tokens up to the next KNOWN flag.  Any other
+        ``--word`` only ends the path when the file it would name does not
+        exist — that keeps a space-containing filename intact.
+        """
+        tokens = value.split()
+        if len(tokens) <= 1:
+            return tokens
+        known = WorkflowCommand._PATH_FLAGS
+        out = [tokens[0]]
+        for nxt in tokens[1:]:
+            if not nxt.startswith("--"):
+                out.append(nxt)
+                continue
+            if nxt in known or not os.path.exists(" ".join(out + [nxt])):
+                break
+            out.append(nxt)
+        return out
+
+    @staticmethod
+    def _resolve_input_file(raw: str, workspace: str | Path) -> str | None:
+        """Absolute path for a user-supplied input file, or ``None``.
+
+        A relative path is looked up against the invocation CWD first (what the
+        user typed the command against), then the target workspace, then the
+        newest ``.docs`` run folder — mirrors :func:`doc_paths.find_input`.
+        """
+        if not raw:
+            return None
+        if os.path.isabs(raw):
+            return raw if os.path.isfile(raw) else None
+        for base in (os.getcwd(), str(workspace)):
+            cand = os.path.abspath(os.path.join(base, raw))
+            if os.path.isfile(cand):
+                return cand
+        found = find_doc(str(workspace), os.path.basename(raw))
+        return found if found else None
+
+    def _spec_not_found(self, raw: str, workspace: str | Path) -> None:
+        """Explain a missing ``--from`` spec instead of raising OSError."""
+        self.error(f"Spec file not found: {raw}")
+        cwd = os.getcwd()
+        ws = os.path.abspath(str(workspace))
+        same = os.path.normcase(cwd) == os.path.normcase(ws)
+        looked_in = cwd if same else f"{cwd} and {ws}"
+        self.error(f"  Looked in: {looked_in}")
+        self.error(
+            '  Supply the spec inline with --desc "<text>" or --stdin, '
+            "or pass an absolute path."
+        )
+
+    @staticmethod
+    def _discard_empty_run_dir(run_dir: Path) -> None:
+        """Remove a run folder this invocation created but never filled.
+
+        A leftover empty ``.docs/<stamp>/`` would become the "latest run" and
+        hide the previous run from the carry-over and find_doc fallbacks.
+        """
+        try:
+            if run_dir.is_dir() and not any(run_dir.iterdir()):
+                run_dir.rmdir()
+        except OSError:
+            pass
+
     async def execute(self, args: list[str], agent: "Agent") -> bool:
         parts = args
 
@@ -1014,7 +1088,11 @@ class WorkflowCommand(Command):
             end = fi + 1
             while end < len(parts) and not parts[end].startswith("--"):
                 end += 1
-            spec_file = " ".join(parts[fi + 1 : end])
+            # A relative path may legitimately contain spaces: keep the joined
+            # value together instead of splitting "plan v2.md" into a path and
+            # a stray target token.
+            raw = " ".join(parts[fi + 1 : end])
+            spec_file = " ".join(self._split_flag_path(raw))
 
         if "--features" in parts:
             fi = parts.index("--features")
@@ -1040,12 +1118,28 @@ class WorkflowCommand(Command):
         if _divergence:
             print(_divergence)
 
-        if spec_file and not os.path.isabs(spec_file):
-            spec_file = os.path.join(target_workspace, spec_file)
+        if spec_file:
+            # Resolve the spec BEFORE the folder/`[spec]` work: joining a
+            # relative path onto the workspace (or leaving it relative) made
+            # `--from plan.txt` blow up later with a bare FileNotFoundError.
+            resolved = self._resolve_input_file(spec_file, target_workspace)
+            if resolved is None:
+                self._spec_not_found(spec_file, target_workspace)
+                self._discard_empty_run_dir(run_dir)
+                return True
+            spec_file = resolved
+            print(f"\n[spec] Input: {spec_file}")
         spec_file = to_windows_path(spec_file) if spec_file else None
 
-        if features_file and not os.path.isabs(features_file):
-            features_file = os.path.join(target_workspace, features_file)
+        if features_file:
+            # Same CWD-first resolution as the spec: a features file the user
+            # can see in their shell must not be looked up under the workspace.
+            resolved = self._resolve_input_file(features_file, target_workspace)
+            if resolved is None:
+                self.error(f"Features file not found: {features_file}")
+                self._discard_empty_run_dir(run_dir)
+                return True
+            features_file = resolved
         features_file = to_windows_path(features_file) if features_file else None
 
         ws_path = _ws_dir()
@@ -1217,8 +1311,15 @@ class WorkflowCommand(Command):
                 await _run_next(parts_next)
 
         if spec_file:
-            with open(spec_file, "r", encoding="utf-8") as f:
-                spec_content = f.read()
+            try:
+                with open(spec_file, "r", encoding="utf-8") as f:
+                    spec_content = f.read()
+            except OSError as exc:
+                # The file passed pre-flight resolution but vanished or is
+                # unreadable: report it as a command error, never a crash.
+                self.error(f"Cannot read spec file {spec_file}: {exc}")
+                self._discard_empty_run_dir(run_dir)
+                return True
             print(f"\n[spec] Loaded from {spec_file}")
 
             if not force and _reuse("project_plan.md", "plan"):

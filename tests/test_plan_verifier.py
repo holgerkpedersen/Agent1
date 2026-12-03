@@ -17,6 +17,7 @@ written straight from LLM text. These tests pin the new gate:
 from __future__ import annotations
 
 import asyncio
+import shlex
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -218,6 +219,27 @@ class TestStandaloneCommands:
         assert rc is True
         content = plan_md.read_text(encoding="utf-8")
         assert "Verification Report" in content
+
+    def test_plan_accepts_repl_quoted_paths(self, ws: Path) -> None:
+        """Quoted positional paths must work (REPL keeps the quotes).
+
+        Regression: ``plan "C:\\dir\\a.md" "C:\\dir\\b.md"`` reached
+        ``open()`` as the literal string ``'"C:\\dir\\a.md"'`` because the REPL
+        tokenizes with ``shlex.split(..., posix=False)``, which keeps quotes —
+        raising ``OSError: [Errno 22] Invalid argument`` on Windows.
+        """
+        analysis = ws / "analysis space.md"  # space forces real quoting
+        analysis.write_text("The module `existing.py` parses.\n", encoding="utf-8")
+        plan_md = ws / "plan out.md"
+        agent = _make_agent(ws, "Update `existing.py` for speed.\n")
+        # Tokenize exactly like the REPL (posix=False keeps the quotes).
+        tokens = shlex.split(f'"{analysis}" "{plan_md}" --force', posix=False)
+        assert tokens[0].startswith('"'), "REPL must hand over quoted tokens"
+        rc = asyncio.run(PlanCommand().execute(tokens, agent))
+        assert rc is True
+        assert plan_md.is_file()
+        # No file may be created next to the workspace under a quoted name.
+        assert not list(ws.glob('"*'))
 
     def test_entities_halt_on_broken_blocks(self, ws: Path) -> None:
         analysis = ws / "analysis.md"

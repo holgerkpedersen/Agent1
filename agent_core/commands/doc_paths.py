@@ -35,6 +35,21 @@ WORKFLOW_DOC_NAMES = (
 )
 
 
+def strip_quotes(value: str) -> str:
+    """Remove ONE pair of matching surrounding quotes from a REPL token.
+
+    The REPL splits a typed line with ``shlex.split(user_input, posix=False)``,
+    which KEEPS the quotes, so ``plan "C:\\a\\analysis.md" "C:\\a\\plan.txt"``
+    arrives with literal quote characters.  Joined into a path they make
+    ``open()`` fail with ``OSError: [Errno 22] Invalid argument`` (Windows).
+    Tokens without surrounding quotes are returned unchanged.
+    """
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
 def run_stamp(now: datetime | None = None) -> str:
     """Timestamp folder name ``YYYY-MM-DD_HH-MM-SS`` (lexicographically sortable)."""
     return (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
@@ -104,7 +119,14 @@ def find_input(workspace: str | Path, path: str) -> str:
     Always returns an absolute path; when nothing is found, the resolved
     absolute path is returned so the caller's own "file not found" error
     still fires.
+
+    Surrounding quotes are stripped first: the REPL tokenizes with
+    ``shlex.split(..., posix=False)``, which keeps the quotes, so a pasted
+    ``"C:\\Users\\me\\dir\\analysis.md"`` arrives quoted and would otherwise
+    be joined into a path containing quote characters (``OSError: [Errno 22]
+    Invalid argument`` on Windows).
     """
+    path = strip_quotes(path)
     ws = str(Path(workspace).resolve())
     abs_path = path if os.path.isabs(path) else os.path.join(ws, path)
     if os.path.exists(abs_path):
@@ -124,7 +146,12 @@ def resolve_output(
       the folder containing *sibling_of* when it lives in one (so a manual
       plan/entities/taskplan pipeline stays in a single run folder), else a
       fresh ``.docs/<stamp>/`` folder.
+
+    Surrounding quotes (kept by the REPL's ``shlex.split(..., posix=False)``)
+    are stripped first, so a bare ``"plan.txt"`` still counts as a bare name
+    and an explicit ``"C:\\dir\\plan.txt"`` is not written into a quoted path.
     """
+    out_arg = strip_quotes(out_arg)
     if os.path.isabs(out_arg) or os.path.dirname(out_arg):
         return out_arg
     if sibling_of:

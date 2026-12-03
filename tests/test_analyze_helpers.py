@@ -1,6 +1,13 @@
 """Tests for analyze_cmd helpers: import parsing and file reference extraction."""
 
-from agent_core.commands.analyze_cmd import _parse_imports, _parse_file_refs
+import asyncio
+from unittest.mock import AsyncMock
+
+from agent_core.commands.analyze_cmd import (
+    AnalyzeCommand,
+    _parse_imports,
+    _parse_file_refs,
+)
 
 
 class TestParseImports:
@@ -114,3 +121,49 @@ It also references agent_core/exceptions.py for error types.
         result = _parse_file_refs(text)
         assert "agent1/logger.py" in result
         assert "agent1/memory.py" in result
+
+
+class TestQuotedPositionalPaths:
+    """Regression: the REPL tokenizes with ``shlex.split(..., posix=False)``,
+    which KEEPS the quotes, so ``analyze "C:\\dir\\a.py"`` handed the literal
+    ``'"C:\\dir\\a.py"'`` to the file reader ("File not found", and on Windows
+    ``OSError: [Errno 22] Invalid argument`` for write targets)."""
+
+    def _agent(self, ws) -> AsyncMock:
+        agent = AsyncMock()
+        agent.workspace = str(ws)
+        agent.read_file = AsyncMock(return_value="x = 1\n")
+        agent.llm.analyze_code = AsyncMock(return_value="looks fine")
+        return agent
+
+    def test_analyze_reads_unquoted_path(self, tmp_path) -> None:
+        target = tmp_path / "a module.py"  # space forces real quoting
+        target.write_text("x = 1\n", encoding="utf-8")
+        agent = self._agent(tmp_path)
+
+        rc = asyncio.run(AnalyzeCommand().execute([f'"{target}"'], agent))
+
+        assert rc is True
+        assert agent.read_file.await_args.args[0] == str(target)
+        assert agent.llm.analyze_code.await_count == 1
+
+    def test_analyze_strips_quotes_from_output_file(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        # ``analyze``'s <output> arg must be a bare filename (paths with a
+        # separator are rejected by design), so run from the tmp workspace.
+        monkeypatch.chdir(tmp_path)
+        target = tmp_path / "a module.py"
+        target.write_text("x = 1\n", encoding="utf-8")
+        agent = self._agent(tmp_path)
+
+        rc = asyncio.run(
+            AnalyzeCommand().execute([f'"{target}"', '"analysis_out.md"'], agent)
+        )
+
+        assert rc is True
+        out = tmp_path / "analysis_out.md"
+        assert out.is_file()
+        assert "looks fine" in out.read_text(encoding="utf-8")
+        # No quote-laden file may be created anywhere in the workspace.
+        assert not list(tmp_path.glob('"*'))
