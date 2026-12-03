@@ -131,9 +131,17 @@ def test_always_returns_absolute_existing_dir(tmp_path) -> None:
     assert os.path.isdir(got)
 
 
-def test_relative_explicit_is_absolutised(proj) -> None:
+def test_relative_explicit_is_absolutised(proj, tmp_path, monkeypatch) -> None:
+    # A relative override is resolved against the PROCESS cwd (``_normalise``
+    # uses ``os.path.abspath``), not against the *cwd* argument.  So move the
+    # process onto the fixture's drive first: on CI ``tmp_path`` (C:) and the
+    # checkout (D:) are on different mounts, where ``os.path.relpath`` raises
+    # ``ValueError: path is on mount 'C:', start on mount 'D:'`` before
+    # ``resolve_workspace`` is ever called.
+    monkeypatch.chdir(tmp_path)
     rel = os.path.relpath(str(proj), os.getcwd())
-    got = resolve_workspace(rel, env={}, cwd=str(proj))
+    assert rel == "proj"  # genuinely relative, not an absolute path in disguise
+    got = resolve_workspace(rel, env={}, cwd=str(tmp_path))
     assert os.path.isabs(got)
     assert _norm(got) == _norm(proj)
 
