@@ -5,7 +5,7 @@ import os
 import re
 
 from .base import Command, auto_choice
-from .doc_paths import find_input, resolve_output
+from .doc_paths import find_input, output_conflict, resolve_output
 from .plan_verifier import check_doc, apply_report, summarize
 
 from typing import TYPE_CHECKING
@@ -112,6 +112,13 @@ class TaskplanCommand(Command):
             clean_args[2] if len(clean_args) > 2 else "tasks.md",
             sibling_of=analysis_file,
         )
+
+        # Never clobber the analysis/plan being consumed; no silent replace.
+        conflict = output_conflict(tasks_file, [analysis_file, plan_file], force=force)
+        if conflict:
+            self.error(f"Refusing to write tasks: {conflict}")
+            self.error("  Pick a different output path, e.g. tasks.md")
+            return True
 
         try:
             with open(analysis_file, "r", encoding="utf-8") as f:

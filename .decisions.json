@@ -7818,5 +7818,25 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "376",
+    "date": "2026-12-05T14:11:17+00:00",
+    "title": "Change tests/test_learning_wiring.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_learning_wiring.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_learning_wiring.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_learning_wiring.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

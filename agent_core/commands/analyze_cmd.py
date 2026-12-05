@@ -5,7 +5,7 @@ import os
 import re
 
 from .base import Command, read_stdin
-from .doc_paths import strip_quotes
+from .doc_paths import output_conflict, strip_quotes
 from agent_core import workspace_path
 
 from typing import TYPE_CHECKING
@@ -214,6 +214,18 @@ class AnalyzeCommand(Command):
             invalid = set('<>:"/\\|?*')
             if any(c in output_file for c in invalid) or len(output_file) < 2:
                 self.error(f"Invalid output filename: {output_file!r}")
+                print(result)
+                return True
+            # Never write the analysis over the thing being analysed (that
+            # destroys the source).  Replacing a PREVIOUS analysis output is
+            # the normal re-run, and this command has no --force flag, so
+            # force=True limits the check to the input-clobber rule.
+            conflict = output_conflict(
+                output_file, [resolved, path], force=True
+            )
+            if conflict:
+                self.error(f"Refusing to write analysis: {conflict}")
+                self.error("  Pick a different output path.")
                 print(result)
                 return True
             with open(output_file, "w", encoding="utf-8") as f:

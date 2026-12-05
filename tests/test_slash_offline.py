@@ -147,6 +147,7 @@ def test_offline_allowlist_is_exactly_the_registry_backed_commands() -> None:
         "perf",
         "read",
         "search",
+        "prompts",
         "habits",
         "subagent",
         "mode",

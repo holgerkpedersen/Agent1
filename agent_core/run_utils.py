@@ -388,18 +388,29 @@ def append_turn_log(record: dict[str, Any]) -> None:
     mining and is rewritten to its newest 500 lines whenever it grows past
     that bound, so it can never bloat the state dir.  Never raises - a broken
     or missing state dir must not break a finished turn.
+
+    The destination is the ACTIVE session's log when a session is engaged,
+    otherwise the module-level ``TURN_LOG_PATH``.  The "otherwise" read goes
+    through the agent shim on purpose: this module moved out of ``agent.py``,
+    so a bare read of its own (frozen) global ignored every caller that
+    redirects ``agent.TURN_LOG_PATH`` - the test suite and the ``conftest``
+    autouse fixture - and wrote fixture turns into the developer's live log.
     """
     try:
         import json
         import os
-        from agent_core import constants as _constants_module
-        from agent_core.session.context import active_session, current_paths
+        from agent_core.runtime_globals import live
+        from agent_core.session.context import active_paths, current_paths
 
-        path = (
-            current_paths().turn_log_path
-            if active_session() is not None
-            else _constants_module.TURN_LOG_PATH
-        )
+        if active_paths() is not None:
+            path = current_paths().turn_log_path
+        else:
+            path = live("TURN_LOG_PATH") or current_paths().turn_log_path
+        # Session paths arrive as ``Path`` objects, the legacy override as a
+        # string; normalise so the ``path + ".tmp"`` / ``dirname`` calls below
+        # work for both.  Without this the session branch raised TypeError into
+        # the catch-all and silently wrote nothing.
+        path = os.fspath(path)
         parent = os.path.dirname(path)
         if parent:
             os.makedirs(parent, exist_ok=True)

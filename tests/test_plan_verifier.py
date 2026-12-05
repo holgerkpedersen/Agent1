@@ -17,12 +17,14 @@ written straight from LLM text. These tests pin the new gate:
 from __future__ import annotations
 
 import asyncio
+import os
 import shlex
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
+from agent_core.commands.doc_paths import output_conflict, same_file
 from agent_core.commands.entities_cmd import EntitiesCommand
 from agent_core.commands.plan_cmd import PlanCommand
 from agent_core.commands.plan_verifier import (
@@ -196,6 +198,86 @@ def _make_agent(ws: Path, reply: str) -> AsyncMock:
     agent.workspace = str(ws)
     agent.llm.chat = AsyncMock(return_value=reply)
     return agent
+
+
+class TestOutputConflict:
+    """Regression: fixing the quoted-path ``OSError`` removed the only thing
+    that stopped ``plan "C:\\dir\\analysis.md" "C:\\dir\\plan.txt"`` from
+    OVERWRITING the human-written spec — ``plan`` writes with
+    ``open(plan_file, "w")`` and had no existence check."""
+
+    def test_output_equal_to_input_is_refused(self, tmp_path):
+        spec = tmp_path / "plan.txt"
+        spec.write_text("my spec", encoding="utf-8")
+        assert output_conflict(spec, [spec]) is not None
+
+    def test_input_clobber_survives_force(self, tmp_path):
+        # Losing the source document is always a bug, so --force cannot allow it.
+        spec = tmp_path / "plan.txt"
+        spec.write_text("my spec", encoding="utf-8")
+        assert output_conflict(spec, [spec], force=True) is not None
+
+    def test_existing_output_refused_without_force(self, tmp_path):
+        out = tmp_path / "entities.md"
+        out.write_text("old", encoding="utf-8")
+        assert output_conflict(out, [], force=False) is not None
+
+    def test_existing_output_allowed_with_force(self, tmp_path):
+        out = tmp_path / "entities.md"
+        out.write_text("old", encoding="utf-8")
+        assert output_conflict(out, [], force=True) is None
+
+    def test_fresh_output_is_clean(self, tmp_path):
+        assert output_conflict(tmp_path / "new.md", [tmp_path / "a.md"]) is None
+
+    def test_same_file_is_case_and_separator_insensitive(self, tmp_path):
+        target = tmp_path / "plan.txt"
+        target.write_text("x", encoding="utf-8")
+        variant = str(tmp_path).upper() + os.sep + "." + os.sep + "plan.txt"
+        assert same_file(target, variant)
+
+    def test_distinct_files_are_not_equal(self, tmp_path):
+        a = tmp_path / "analysis.md"
+        b = tmp_path / "plan.md"
+        a.write_text("x", encoding="utf-8")
+        b.write_text("y", encoding="utf-8")
+        assert not same_file(a, b)
+
+
+class TestPlanDoesNotOverwriteItsSource:
+    """End-to-end guard on the REAL command path, mirroring the user's session:
+    ``plan "<analysis.md>" "<plan.txt>"`` (quoted Windows paths)."""
+
+    def test_plan_refuses_to_overwrite_spec(self, ws: Path) -> None:
+        analysis = ws / "analysis.md"
+        analysis.write_text("The module `existing.py` parses.\n", encoding="utf-8")
+        spec = ws / "plan.txt"
+        spec.write_text("MY PRECIOUS SPEC", encoding="utf-8")
+        agent = _make_agent(ws, "Update `existing.py` for speed.\n")
+
+        tokens = [str(analysis), str(spec)]  # output == an existing file
+        rc = asyncio.run(PlanCommand().execute(tokens, agent))
+
+        assert rc is True
+        assert spec.read_text(encoding="utf-8") == "MY PRECIOUS SPEC"
+        # The LLM must not even have been asked to generate.
+        agent.llm.chat.assert_not_awaited()
+
+    def test_plan_force_still_refuses_input_clobber(self, ws: Path) -> None:
+        # --force may replace an existing OUTPUT, but never the source document
+        # being consumed: here the analysis is named as both input and output.
+        analysis = ws / "analysis.md"
+        analysis.write_text("The module `existing.py` parses.\n", encoding="utf-8")
+        agent = _make_agent(ws, "Update `existing.py`.\n")
+
+        rc = asyncio.run(
+            PlanCommand().execute([str(analysis), str(analysis), "--force"], agent)
+        )
+        assert rc is True
+        assert analysis.read_text(encoding="utf-8") == (
+            "The module `existing.py` parses.\n"
+        )
+        agent.llm.chat.assert_not_awaited()
 
 
 class TestStandaloneCommands:

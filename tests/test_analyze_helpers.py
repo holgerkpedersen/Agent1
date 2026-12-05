@@ -167,3 +167,40 @@ class TestQuotedPositionalPaths:
         assert "looks fine" in out.read_text(encoding="utf-8")
         # No quote-laden file may be created anywhere in the workspace.
         assert not list(tmp_path.glob('"*'))
+
+    def test_analyze_refuses_to_overwrite_the_analysed_file(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """Regression: ``analyze`` opens the output with ``open(..., "w")`` and
+        had no guard, so ``analyze a.py a.py`` truncated the source file to an
+        analysis report.  The input-clobber rule must stop it."""
+        monkeypatch.chdir(tmp_path)
+        target = tmp_path / "keep_me.py"
+        target.write_text("x = 1\n", encoding="utf-8")
+        agent = self._agent(tmp_path)
+
+        rc = asyncio.run(AnalyzeCommand().execute([str(target), "keep_me.py"], agent))
+
+        assert rc is True
+        # Source intact — the analysis was printed, not written over it.
+        assert target.read_text(encoding="utf-8") == "x = 1\n"
+
+    def test_analyze_still_reruns_over_its_own_previous_output(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """The clobber rule must NOT break the normal re-run: replacing an
+        earlier analysis report is exactly what the command is for."""
+        monkeypatch.chdir(tmp_path)
+        target = tmp_path / "a module.py"
+        target.write_text("x = 1\n", encoding="utf-8")
+        (tmp_path / "analysis_out.md").write_text("old report", encoding="utf-8")
+        agent = self._agent(tmp_path)
+
+        rc = asyncio.run(
+            AnalyzeCommand().execute([str(target), "analysis_out.md"], agent)
+        )
+
+        assert rc is True
+        assert "looks fine" in (tmp_path / "analysis_out.md").read_text(
+            encoding="utf-8"
+        )

@@ -389,6 +389,73 @@ def test_suite_redirects_turn_log_and_meta_policy_out_of_the_live_repo(
         )
 
 
+def test_append_turn_log_honours_the_agent_shim_not_a_frozen_constant(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """``agent.TURN_LOG_PATH`` must win when no session is engaged.
+
+    Regression: after the run-concern extraction, ``append_turn_log`` read
+    ``agent_core.constants.TURN_LOG_PATH`` itself instead of the agent module
+    global every caller redirects.  The redirect silently stopped working, so
+    each ``chat_nlp`` test appended its fixture prompt to the LIVE repo-root
+    ``turn_log.jsonl`` — which is what ``prompts`` later listed as duplicate
+    rows ("hello" x2, "finish the task" x6, "commit changes" x3): the same
+    prompt asked once, recorded once per test that drove a turn.
+    """
+    from agent_core import run_utils
+    from agent_core.session.context import deactivate_session
+
+    deactivate_session()  # no active session: the shim is the resolver
+
+    sink = tmp_path / "constants_copy" / "turn_log.jsonl"
+    redirected = tmp_path / "redirected" / "turn_log.jsonl"
+    monkeypatch.setattr(constants, "TURN_LOG_PATH", str(sink))
+    monkeypatch.setattr(agent_mod, "TURN_LOG_PATH", str(redirected))
+
+    run_utils.append_turn_log({"user_input_tail": "fixture prompt"})
+
+    assert not sink.exists(), (
+        "append_turn_log followed the constants copy instead of the "
+        "redirected agent.TURN_LOG_PATH; suite turns leak into the live "
+        "prompt history and show up as duplicate rows"
+    )
+    rows = [
+        json.loads(line)
+        for line in redirected.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert [row["user_input_tail"] for row in rows] == ["fixture prompt"]
+
+
+def test_append_turn_log_prefers_the_active_session_log(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An engaged session keeps its own log — the shim must not override it."""
+    from types import SimpleNamespace
+
+    from agent_core import run_utils
+    from agent_core.session import context as session_context
+    from agent_core.session.models import SessionPaths
+
+    session_log = tmp_path / "sessions" / "s1" / "turn_log.jsonl"
+    paths = SessionPaths(
+        session_id="s1",
+        state_dir=session_log.parent,
+        chat_history_path=session_log.parent / "chat_history.json",
+        agent_memory_path=session_log.parent / "agent_memory.json",
+        turn_log_path=session_log,
+    )
+    shim = tmp_path / "agent_shim" / "turn_log.jsonl"
+    monkeypatch.setattr(session_context, "_ACTIVE_PATHS", paths)
+    monkeypatch.setattr(session_context, "_ACTIVE_META", SimpleNamespace(id="s1"))
+    monkeypatch.setattr(agent_mod, "TURN_LOG_PATH", str(shim))
+
+    run_utils.append_turn_log({"user_input_tail": "session turn"})
+
+    assert session_log.exists(), "an active session must keep its own turn log"
+    assert not shim.exists(), "the agent shim must not win over a live session"
+
+
 # ---------------------------------------------------------------------------
 # 7. turn-scoped trace quality feeds score_run back (plan item #4 residual)
 # ---------------------------------------------------------------------------

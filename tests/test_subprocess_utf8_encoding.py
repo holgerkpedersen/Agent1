@@ -228,6 +228,10 @@ class TestAllTextTrueCallsPinUtf8:
         ".docs",
         "skills",
         "harnessfix_selftest",
+        # ``build/lib/`` is a stale setuptools copy of the package (gitignored,
+        # never shipped).  Scanning it flags old snapshots of files that are
+        # already fixed in the real tree.
+        "build",
     }
 
     #: Every subprocess entry point that accepts ``text=True`` and would

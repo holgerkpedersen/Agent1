@@ -87,6 +87,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run only the dashboard server.",
     )
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Configure a fresh checkout: .env, provider, connectivity probe "
+        "and git hooks (see agent_core/setup_wizard.py). Re-runnable/idempotent.",
+    )
     parser.add_argument("--port", type=int, default=None, help="Dashboard port.")
     parser.add_argument(
         "--workspace",

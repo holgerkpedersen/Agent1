@@ -304,9 +304,13 @@ def test_finish_turn_writes_turn_log_and_experience_row(
     ws = tmp_path / "ws_turn"
     bot = _make_agent(ws, tmp_path, monkeypatch)
     # The turn log must land in tmp_path, not the live state dir.
-    monkeypatch.setattr(
-        _constants_mod, "TURN_LOG_PATH", str(tmp_path / "turn_log.jsonl")
-    )
+    # ``append_turn_log`` resolves the non-session path through the agent shim
+    # (``agent.TURN_LOG_PATH``), so BOTH copies have to be redirected: a
+    # constants-only patch leaves the writer on the live repo-root log.
+    for _owner in (_constants_mod, agent_mod):
+        monkeypatch.setattr(
+            _owner, "TURN_LOG_PATH", str(tmp_path / "turn_log.jsonl")
+        )
     # Isolate the two sibling observability hooks (covered by C2 tests):
     # avoid mutating global METRICS state and appending to the repo-root
     # .metrics_events.jsonl during this run.

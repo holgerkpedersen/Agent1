@@ -13,7 +13,7 @@ Two subcommands:
 """
 
 from .base import Command, auto_choice, stop_requested
-from .doc_paths import find_input, resolve_output, new_run_dir
+from .doc_paths import find_input, output_conflict, resolve_output, new_run_dir
 from .plan_verifier import check_doc, apply_report, summarize
 from .plan_schema import validate_plan_markdown
 from .plan_lifecycle import PlanLifecycleManager
@@ -86,6 +86,15 @@ class PlanCommand(Command):
         plan_file = resolve_output(
             agent.workspace, clean_args[1], sibling_of=analysis_file
         )
+
+        # Refuse to clobber the analysis (always) or an existing plan file
+        # (unless --force).  An explicit output path such as the spec's own
+        # plan.txt must never be replaced by generated markdown.
+        conflict = output_conflict(plan_file, [analysis_file], force=force)
+        if conflict:
+            self.error(f"Refusing to write plan: {conflict}")
+            self.error("  Pick a different output path, e.g. plan.md")
+            return True
 
         try:
             with open(analysis_file, "r", encoding="utf-8") as f:

@@ -38,10 +38,24 @@ You need one LLM backend. Pick whichever is convenient:
 
 ### 3. Configure
 
-Copy the example config and fill in your chosen provider:
+**Recommended — guided wizard:**
+
+```bash
+python agent.py --setup
+```
+
+The wizard checks your Python version, creates `.env` from the example (never
+overwriting an existing one), lets you pick a provider and enter its key via
+hidden input, probes connectivity, installs the git hooks (`core.hooksPath`)
+and finishes with an optional smoke test. It is re-runnable; use
+`--setup --yes [--provider X]` for non-interactive/CI runs, `doctor` inside
+the REPL for a read-only status check at any time.
+
+**Manual path:** copy the example config and fill in your chosen provider:
 
 ```bash
 cp .env.example .env
+git config core.hooksPath .githooks   # one-time, inside the checkout
 ```
 
 For the **cloud option** (easiest), edit `.env` and set just one key:

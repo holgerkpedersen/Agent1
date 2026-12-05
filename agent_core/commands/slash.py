@@ -81,6 +81,7 @@ OFFLINE_COMMANDS: frozenset[str] = frozenset(
         # (--reset clears stats, --html writes a file -> blocked)
         "read",      # prints one file's content
         "search",    # searches files for a string
+        "prompts",   # read-only table of a session's recorded prompts
         "habits",    # list only (pin/forget/mine/off/on mutate ledger -> blocked)
         "subagent",  # roles|list|summary|route read-only
         # (create|run|reset spawn children -> blocked)

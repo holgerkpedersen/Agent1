@@ -251,6 +251,12 @@ def _register_commands(registry: CommandRegistry) -> None:
     from agent_core.commands.model_catalog import ModelsCommand
 
     registry.register(ModelsCommand())
+    from agent_core.commands.prompts_cmd import PromptsCommand
+
+    registry.register(PromptsCommand())
+    from agent_core.commands.doctor_cmd import DoctorCommand
+
+    registry.register(DoctorCommand())
 
 
 def _build_registry() -> CommandRegistry:
@@ -521,6 +527,19 @@ async def main() -> None:
     global _STARTUP_WORKSPACE
     mod = _agent_mod()
     mod._start_kanban_inbound()
+    if "--setup" in sys.argv:
+        # Fresh-clone wizard (docs/SETUP_READINESS_PLAN.md phase 1). Runs and
+        # exits before any session/workspace resolution — setup must work on a
+        # bare clone where nothing else is configured yet.  Strip the flag from
+        # argv so build_setup_parser() does not choke on it ("unrecognized
+        # arguments: --setup"); its own options (--provider, --yes, ...) pass
+        # through untouched.
+        import sys as _sys
+
+        from agent_core.setup_wizard import main as _setup_main
+
+        _rest = [a for a in _sys.argv[1:] if a != "--setup"]
+        raise SystemExit(_setup_main(_rest))
     if "--serve" in sys.argv:
         mod.run_dashboard_server()
         return

@@ -68,6 +68,8 @@ class HelpCommand(Command):
         from .session_cmd import SessionCommand
         from .model_catalog import ModelsCommand
         from .workspace_cmd import WorkspaceCommand
+        from .prompts_cmd import PromptsCommand
+        from .doctor_cmd import DoctorCommand
 
         for cmd_cls in (
             ReadCommand,
@@ -110,6 +112,8 @@ class HelpCommand(Command):
             SessionCommand,
             ModelsCommand,
             WorkspaceCommand,
+            PromptsCommand,
+            DoctorCommand,
             HelpCommand,
         ):
             registry.register(cmd_cls())

@@ -135,6 +135,48 @@ def find_input(workspace: str | Path, path: str) -> str:
     return found if found else abs_path
 
 
+def same_file(a: str | Path, b: str | Path) -> bool:
+    """True when *a* and *b* name the same file on disk (case/sep-insensitive).
+
+    Compares ``realpath`` results, so ``C:\\x\\plan.txt`` and ``c:/x/./plan.txt``
+    match.  A non-existent path still compares by its normalised absolute form
+    (``realpath`` does not require the file to exist).
+    """
+    if not a or not b:
+        return False
+    return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(
+        os.path.realpath(str(b))
+    )
+
+
+def output_conflict(
+    out_path: str | Path,
+    inputs: list[str | Path] | tuple[str | Path, ...],
+    *,
+    force: bool = False,
+) -> str | None:
+    """Reason why *out_path* must NOT be written, or ``None`` when it is safe.
+
+    Two rules, in order:
+
+    1. **Never clobber an input.** The generated document consumes *inputs*
+       (analysis, plan); writing the output onto one of them destroys the
+       source mid-pipeline.  Not overridable by ``force`` — it is always a
+       mistake, e.g. ``plan <analysis.md> <plan.txt>`` would have replaced the
+       human-written spec with generated markdown.
+    2. **Do not silently replace an existing file** unless *force* is given.
+
+    Callers print the returned reason; keeping the decision here means
+    ``plan``, ``entities`` and ``taskplan`` cannot drift apart.
+    """
+    for src in inputs:
+        if src and same_file(out_path, src):
+            return f"output would overwrite input file: {src}"
+    if not force and os.path.exists(str(out_path)):
+        return f"output file already exists: {out_path}"
+    return None
+
+
 def resolve_output(
     workspace: str | Path, out_arg: str, sibling_of: str | None = None
 ) -> str:
