@@ -927,11 +927,12 @@ function setBusy(busy) {
   // nothing is worse than no button.
   const stop = $("stopBtn");
   if (stop) stop.hidden = !busy;
-  // Steering is for a run in flight: show the row while busy, and poll the
-  // queue so the user sees guidance they (or another tab) already queued.
+  // Steering is always available: the row stays on screen even when idle, so
+  // guidance can be queued at any time. The poll only runs while busy or when
+  // something is already queued; an empty queue must not trigger a fetch loop.
   const steer = $("steeringRow");
-  if (steer) steer.hidden = !busy;
-  if (busy) {
+  if (steer) steer.hidden = false;
+  if (busy || steeringHasPending) {
     startSteeringPoll();
   } else {
     stopSteeringPoll();
@@ -953,6 +954,9 @@ function setBusy(busy) {
 // send guidance, and poll GET /api/steering to show what is still waiting.
 
 let steeringTimer = null;
+//: True once a poll has seen at least one queued message. Keeps polling alive
+//  while guidance is pending even between runs, and stops when it drains.
+let steeringHasPending = false;
 
 function setSteeringNote(message) {
   const note = $("steeringNote");
@@ -975,6 +979,7 @@ async function pollSteering() {
   }
   // The endpoint reports the queue depth as "pending".
   const n = (data && typeof data.pending === "number") ? data.pending : 0;
+  steeringHasPending = n > 0;
   setSteeringNote(n > 0 ? (n + " steering message(s) queued for this run") : "");
 }
 
