@@ -37,6 +37,22 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     #: rest of the log.  A seam warns on its first failure, and a later success
     #: clears the latch so a recovered-then-broken seam is reported again.
 
+    #: Access-log paths that are polled by the pages every few seconds. The
+    #: default BaseHTTPRequestHandler logging would flood the terminal with a
+    #: "GET ... 200" line per poll (the chat page polls /api/steering every 3s
+    #: while it is open), burying real events. Everything else still logs.
+    _SILENT_LOG_PREFIXES = ("/api/steering",)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Log request lines except for the high-frequency page polls."""
+        try:
+            path = str(args[1]) if len(args) >= 2 else ""
+        except Exception:
+            path = ""
+        if any(path.startswith(p) for p in self._SILENT_LOG_PREFIXES):
+            return
+        super().log_message(format, *args)
+
     def do_GET(self) -> None:
         try:
             self._do_get()
