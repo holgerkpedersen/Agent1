@@ -91,13 +91,15 @@ function openModelPanelFromCatalog() {}
 class AbortController_ { constructor() { this.signal = {}; } }
 globalThis.AbortController = AbortController_;
 
-// An answer frame, then the terminator. A real newline is written as \\n
-// (two chars), because that is what the server sends.
+// An answer frame, then the terminator. Frames are separated by REAL newlines,
+// matching the server: `json.dumps` renders a newline inside a payload as the
+// two characters \n, so a literal \n separator would collide with any
+// multi-line answer and truncate it at the first newline.
 const FRAMES = [
-  'event: tool\\ndata: {"phase":"start","tc_id":"c1","action":"reading a.py"}\\n\\n',
-  'event: tool\\ndata: {"phase":"end","tc_id":"c1","ok":true,"summary":"a.py"}\\n\\n',
-  'event: answer\\ndata: "The answer is 42."\\n\\n',
-  'event: done\\ndata: "fake/model"\\n\\n',
+  'event: tool\ndata: {"phase":"start","tc_id":"c1","action":"reading a.py"}\n\n',
+  'event: tool\ndata: {"phase":"end","tc_id":"c1","ok":true,"summary":"a.py"}\n\n',
+  'event: answer\ndata: "The answer is 42."\n\n',
+  'event: done\ndata: "fake/model"\n\n',
 ];
 const encoder = new TextEncoder();
 
@@ -198,9 +200,9 @@ def test_an_answer_after_the_terminator_is_dropped(tmp_path) -> None:
     """
     frames = (
         "[\n"
-        '  \'event: tool\\\\ndata: {"phase":"start","tc_id":"c1"}\\\\n\\\\n\',\n'
-        '  \'event: done\\\\ndata: "fake/model"\\\\n\\\\n\',\n'
-        '  \'event: answer\\\\ndata: "too late"\\\\n\\\\n\',\n'
+        '  \'event: tool\\ndata: {"phase":"start","tc_id":"c1"}\\n\\n\',\n'
+        '  \'event: done\\ndata: "fake/model"\\n\\n\',\n'
+        '  \'event: answer\\ndata: "too late"\\n\\n\',\n'
         "]"
     )
     out = _run(_build_script(frames), tmp_path, "send_loop_order.js")

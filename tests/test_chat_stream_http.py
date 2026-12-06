@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import threading
 import urllib.request
+from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -62,10 +63,9 @@ class FakeToolAgent:
         self._last_turn_error = None
 
 
-@pytest.fixture()
-def stream_server():
-    """A live dashboard server whose chat runner targets the fake agent."""
-    agent = FakeToolAgent()
+@contextmanager
+def _serve(agent):
+    """Point the dashboard's chat route at *agent* and serve it on loopback."""
     service = AgentTurnRunner(agent=agent)
     orig = DashboardAPIHandler.__dict__["_chat"]
     DashboardAPIHandler._chat = service
@@ -74,11 +74,19 @@ def stream_server():
     thread.start()
     base = f"http://localhost:{httpd.server_address[1]}"
     try:
-        yield base, agent
+        yield base
     finally:
         httpd.shutdown()
         httpd.server_close()
         DashboardAPIHandler._chat = orig
+
+
+@pytest.fixture()
+def stream_server():
+    """A live dashboard server whose chat runner targets the fake agent."""
+    agent = FakeToolAgent()
+    with _serve(agent) as base:
+        yield base, agent
 
 
 def _open_stream(base: str, message: str):
@@ -128,21 +136,19 @@ def _post_stream(base: str, message: str) -> str:
 def _events(body: str) -> list[tuple[str, object]]:
     """Parse SSE frames into ``(event, payload)`` pairs.
 
-    NOTE on framing: this endpoint does NOT use real newlines.  It emits the
-    two-character sequence ``\\n`` (a backslash and an ``n``), and the page
-    splits on exactly that (``buffer.split("\\n\\n")`` in ``chat.html``), so
-    server and client agree.  Parsing it here with ``str.splitlines`` finds
-    NOTHING, which is itself worth knowing: a unit test asserting only
-    ``"event: tool" in payload`` passes on malformed framing.  Real newlines are
-    also tolerated so this helper does not encode one framing twice.
+    FRAMING IS REAL NEWLINES, and that is load-bearing.  The endpoint used to
+    separate frames with the two-character sequence ``\\n`` (backslash + n),
+    matching an equally literal splitter in ``chat.html``.  That is broken by
+    construction: every payload passes through ``json.dumps``, which encodes a
+    newline AS ``\\n`` -- byte-identical to the separator -- so a multi-line
+    answer was cut apart on the wire (measured: 185 chars arrived as 9).  The
+    old version of this helper "tolerated" both framings, which is exactly why
+    the defect survived a green suite.
     """
-    sep, line_sep = "\\n\\n", "\\n"
-    if "\n\n" in body:
-        sep, line_sep = "\n\n", "\n"
     out: list[tuple[str, object]] = []
-    for frame in body.split(sep):
+    for frame in body.split("\n\n"):
         name = None
-        for line in frame.split(line_sep):
+        for line in frame.split("\n"):
             line = line.strip()
             if line.startswith("event:"):
                 name = line[len("event:") :].strip()
@@ -197,3 +203,67 @@ def test_a_turn_without_tools_still_answers(stream_server) -> None:
     # Sanity on the fake itself: it really is the tool hook that was exercised.
     _, agent = stream_server
     assert agent.events, "fake agent did not run through the tool seam"
+
+
+#: A realistic board answer: the shape that was silently destroyed.
+MULTILINE_ANSWER = """## Fixed
+
+That traceback is harmless, but it was a real noise bug.
+
+- `server.py:404` frame
+- **second** bullet
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+```python
+def f():
+    return 1
+```
+
+Done."""
+
+
+def test_a_multiline_markdown_answer_survives_the_wire() -> None:
+    """A multi-line answer must arrive INTACT, not truncated at line 1.
+
+    This is the defect the single-line fixtures could not see.  Frames were
+    separated by the two-character sequence ``\\n`` (backslash + n) while every
+    payload went through ``json.dumps``, which encodes a newline AS those very
+    two characters -- so the first newline inside a multi-line answer matched
+    the frame separator.  Measured on the live route: an answer of 185 chars
+    reached the page as 9 (``'"## Fixed'``), and the rest of the markdown was
+    parsed as further bogus frames.  The board posts multi-line markdown, so
+    this was the reported "last answer is missing".
+
+    The assertion is equality against the WHOLE text, because a substring check
+    (``"## Fixed" in answer``) passes on the truncated payload and is exactly
+    how this survived a green suite.
+    """
+    from contextlib import closing
+
+    agent = FakeToolAgent(final=MULTILINE_ANSWER)
+    with _serve(agent) as base, closing(_open_stream(base, "status?")) as resp:
+        body = resp.read().decode("utf-8")
+
+    events = _events(body)
+    answers = [p for name, p in events if name == "answer"]
+    assert len(answers) == 1, [name for name, _ in events]
+    assert answers[0] == MULTILINE_ANSWER, (
+        f"answer truncated by the framing: {len(answers[0])} of "
+        f"{len(MULTILINE_ANSWER)} chars survived"
+    )
+
+    # The newlines must come back as real newlines in the browser, and the
+    # markdown structure must be intact (headings, list, table, fence).
+    assert "\n" in answers[0]
+    assert answers[0].count("\n") == MULTILINE_ANSWER.count("\n")
+    assert "```python" in answers[0] and "| 1 | 2 |" in answers[0]
+
+    # Only the frames the server actually means: no bogus event per line.
+    names = [name for name, _ in events]
+    assert names.count("answer") == 1, names
+    assert set(names) <= {"thinking", "tool", "answer", "tokens", "done"}, names
+    assert names[-1] == "done", names
+

@@ -1255,6 +1255,31 @@ function renderRich(container, text) {
   return container;
 }
 
+//: Ensure the turn has exactly ONE "thinking" block, and return its <pre>.
+//
+//  Both the live stream ("thinking" events) and the commit at the end of the
+//  turn want to show the chain-of-thought. Creating the block at both sites
+//  inserted it TWICE, so a turn whose thinking arrived in pieces showed the
+//  whole chain repeated - the page read "thinking <wall>" twice. This helper
+//  is the single creation point: whoever asks second reuses the node.
+function thinkingPre(turn) {
+  let det = turn.wrap.querySelector(".thinking-block");
+  if (!det) {
+    det = document.createElement("details");
+    det.className = "thinking-block";
+    det.open = true;
+    const sum = document.createElement("summary");
+    sum.textContent = "thinking";
+    det.appendChild(sum);
+    const pre = document.createElement("pre");
+    pre.className = "thinking-text";
+    det.appendChild(pre);
+    turn.bubble.parentNode.insertBefore(det, turn.bubble);
+  }
+  const pre = det.querySelector(".thinking-text");
+  return pre || det;
+}
+
 //: One <button> in a message head. ``action`` becomes a data attribute so the
 //  available actions are inspectable (and testable) instead of anonymous.
 function actionButton(label, title, action, onClick) {
@@ -2166,10 +2191,10 @@ async function send() {
     const {value, done} = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, {stream: true});
-    const parts = buffer.split("\\n\\n");
+    const parts = buffer.split("\n\n");
     buffer = parts.pop();
     for (const part of parts) {
-      const lines = part.split("\\n");
+      const lines = part.split("\n");
       let evt = "message", data = "";
       for (const line of lines) {
         if (line.startsWith("event:")) evt = line.slice(6).trim();
@@ -2180,21 +2205,9 @@ async function send() {
       }
       if (evt === "thinking") {
         finalThinking += (finalThinking ? "\\n" : "") + data;
-        // live update the thinking block
-        let det = turn.wrap.querySelector(".thinking-block");
-        if (!det) {
-          det = document.createElement("details");
-          det.className = "thinking-block";
-          det.open = true;
-          const sum = document.createElement("summary");
-          sum.textContent = "thinking";
-          det.appendChild(sum);
-          const pre = document.createElement("pre");
-          pre.className = "thinking-text";
-          det.appendChild(pre);
-          turn.bubble.parentNode.insertBefore(det, turn.bubble);
-        }
-        const pre = det.querySelector(".thinking-text");
+        // Live update: one block, created by thinkingPre() if this is the
+        // first "thinking" event of the turn.
+        const pre = thinkingPre(turn);
         if (pre) pre.textContent = finalThinking;
       } else if (evt === "tool") {
         // One line per tool CALL, as it happens. Without this the page showed
@@ -2235,20 +2248,13 @@ async function send() {
     turn.wrap.classList.remove("pending");
     if (data.ok) {
       renderRich(turn.bubble, data.reply);
-      // Surface the model's chain-of-thought (when captured) as a collapsed
-      // block above the answer, so thinking is visible instead of hidden.
+      // Surface the model's chain-of-thought (when captured) above the answer.
+      // thinkingPre() reuses the block the live "thinking" events already
+      // built, so a streamed turn shows the chain ONCE instead of a second
+      // full copy (the duplicate "thinking <wall>" the page used to render).
       if (data.thinking && String(data.thinking).trim()) {
-        const details = document.createElement("details");
-        details.className = "thinking-block";
-        details.open = true;
-        const summary = document.createElement("summary");
-        summary.textContent = "thinking";
-        details.appendChild(summary);
-        const pre = document.createElement("pre");
-        pre.className = "thinking-text";
-        pre.textContent = String(data.thinking);
-        details.appendChild(pre);
-        turn.bubble.parentNode.insertBefore(details, turn.bubble);
+        const pre = thinkingPre(turn);
+        if (pre) pre.textContent = String(data.thinking);
       }
       if (data.tokens) {
         const t = document.createElement("div");

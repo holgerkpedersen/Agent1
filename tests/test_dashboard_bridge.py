@@ -16,6 +16,7 @@ Root causes fixed:
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import threading
 import typing
@@ -187,3 +188,76 @@ def test_dashboard_swallows_client_disconnect(monkeypatch: pytest.MonkeyPatch) -
         shutdown.join(timeout=5)
         httpd.server_close()
         typing.cast(typing.Any, serve).join(timeout=5)
+
+
+def test_dashboard_swallows_disconnect_before_request_line() -> None:
+    """A client that vanishes before sending its request line must be silent.
+
+    Regression: the report
+        ConnectionAbortedError: [WinError 10053] ...
+          .../http/server.py", line 404, in handle_one_request
+              self.raw_requestline = self.rfile.readline(65537)
+    This fires while reading the *request line*, i.e. BEFORE the handler
+    method is entered, so the guards inside ``do_GET``/``do_POST`` cannot see
+    it. The exception escapes into ``socketserver``'s ``handle_error``, which
+    prints a traceback to stderr for what is a routine page reload.
+
+    The check is made on the real server class (same construction path as
+    ``--serve``): a bare socket that connects and closes immediately must not
+    reach ``BaseServer.handle_error`` at all.
+    """
+    import socket
+    import socketserver
+    import time as _time
+
+    from agent_core.monitoring import DashboardAPIServer
+    from agent_core.monitoring.dashboard_api import DashboardAPIHandler
+
+    holder = DashboardAPIServer(agent.get_metrics_collector(), port=0)
+    httpd = holder.start()
+    serve = threading.Thread(target=httpd.serve_forever, daemon=True)
+    serve.start()
+    seen: list[BaseException] = []
+    real_handle_error = socketserver.BaseServer.handle_error
+
+    def _record(self, request, client_address):  # type: ignore[no-untyped-def]
+        seen.append(typing.cast(BaseException, __import__("sys").exception()))
+        real_handle_error(self, request, client_address)
+
+    socketserver.BaseServer.handle_error = _record  # type: ignore[assignment]
+    try:
+        port = httpd.server_address[1]
+        # Connect, then abort hard: no request line ever arrives.
+        for _ in range(3):
+            sock = socket.create_connection(("localhost", port), timeout=5)
+            linger = struct.pack("ii", 1, 0)  # SO_LINGER on, 0s => RST on close
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+            sock.close()
+        # Give the server threads time to hit the dead sockets.
+        deadline = _time.monotonic() + 5
+        while _time.monotonic() < deadline:
+            _time.sleep(0.05)
+        # The server is still healthy and serving.
+        url = f"http://127.0.0.1:{port}/api/snapshot"
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            assert resp.status == 200
+            typing.cast(typing.Any, json.loads(resp.read()))["counters"]
+    finally:
+        socketserver.BaseServer.handle_error = real_handle_error  # type: ignore[assignment]
+        shutdown = threading.Thread(target=httpd.shutdown, daemon=True)
+        shutdown.start()
+        shutdown.join(timeout=5)
+        httpd.server_close()
+        typing.cast(typing.Any, serve).join(timeout=5)
+
+    # Whatever reached handle_error, an aborted connection was not among it.
+    leaked = [
+        e
+        for e in seen
+        if isinstance(e, (ConnectionAbortedError, ConnectionResetError))
+    ]
+    assert not leaked, f"client disconnect leaked to handle_error: {leaked!r}"
+    # And the server class really is the quiet one built by --serve's path.
+    assert getattr(type(httpd), "_client_disconnect_is_quiet", False)
+    assert DashboardAPIHandler is httpd.RequestHandlerClass
+

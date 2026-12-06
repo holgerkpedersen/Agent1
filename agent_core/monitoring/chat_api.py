@@ -42,6 +42,7 @@ SAFETY CONTRACT
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 from typing import Any, Callable, Dict, List, Optional
@@ -257,6 +258,42 @@ def _message_text(content: Any) -> str:
 
 #: Roles that make up the visible transcript (system/tool rows are internal).
 _TRANSCRIPT_ROLES = ("user", "assistant")
+
+
+#: One SSE frame: ``event: <name>\ndata: <json>\n\n`` (REAL newlines).
+#:
+#: The frames used to be separated by a LITERAL backslash-n (two characters),
+#: matched by an equally literal splitter in ``static/chat.html``.  That framing
+#: is fundamentally broken, not merely unconventional: every payload goes
+#: through ``json.dumps``, which encodes a newline AS the two characters
+#: ``\n`` -- byte-identical to the separator.  So a multi-line reply was cut
+#: apart on the wire.  Measured: an answer of 185 chars arrived at the page as
+#: 9 (``'"## Fixed'``), and each later line was parsed as its own frame.  A
+#: single-line answer happened to survive, which is why the original fixtures
+#: (all one-liners) never caught it -- the board posts multi-line markdown.
+#:
+#: With real newlines the same collision is harmless: ``json.dumps`` writes a
+#: newline INSIDE the string as ``\n`` (escaped), while the separator is a real
+#: U+000A, so the page's ``split("\n\n")`` can only match frame boundaries and
+#: ``json.loads`` restores the newlines.  This is standard SSE framing.
+def _sse_frame(name: str, payload: Any) -> str:
+    """Build one SSE frame; the payload is JSON so it cannot break the frame."""
+    data = payload if isinstance(payload, str) and _is_json(payload) else None
+    if data is None:
+        try:
+            data = json.dumps(payload)
+        except Exception:
+            data = json.dumps(str(payload))
+    return "event: " + name + "\ndata: " + data + "\n\n"
+
+
+def _is_json(text: str) -> bool:
+    """True when *text* is already a JSON document (a pre-encoded payload)."""
+    try:
+        json.loads(text)
+        return True
+    except Exception:
+        return False
 
 
 class AgentTurnRunner:
@@ -538,15 +575,10 @@ class AgentTurnRunner:
         Events: ``thinking`` (per-round note), ``answer`` (final text),
         ``tokens``, ``done``.  Never raises out of the generator.
         """
-        import json as _json
         import queue as _q
         message = (text or "").strip()
         if not message:
-            yield (
-                "event: error\\ndata: "
-                + _json.dumps("message is required")
-                + "\\n\\n"
-            )
+            yield _sse_frame("error", "message is required")
             return
         # A slash command whose answer is a fact we already hold is answered
         # offline, exactly as the non-streaming path does.
@@ -571,14 +603,10 @@ class AgentTurnRunner:
             offline = None
         if offline is not None:
             if offline.get("ok"):
-                yield "event: answer\\ndata: " + _json.dumps(
-                    str(offline.get("reply", ""))
-                ) + "\\n\\n"
+                yield _sse_frame("answer", str(offline.get("reply", "")))
             else:
-                yield "event: error\\ndata: " + _json.dumps(
-                    str(offline.get("error", "command failed"))
-                ) + "\\n\\n"
-            yield "event: done\\ndata: " + _json.dumps(self.model_name) + "\\n\\n"
+                yield _sse_frame("error", str(offline.get("error", "command failed")))
+            yield _sse_frame("done", self.model_name)
             return
         q: "_q.Queue[Any]" = _q.Queue()
         result_holder: Dict[str, Any] = {}
@@ -672,9 +700,9 @@ class AgentTurnRunner:
                     break
                 continue
             if kind == "thinking":
-                yield f"event: thinking\\ndata: {_json.dumps(payload)}\\n\\n"
+                yield _sse_frame("thinking", payload)
             elif kind == "tool":
-                yield f"event: tool\\ndata: {_json.dumps(payload)}\\n\\n"
+                yield _sse_frame("tool", payload)
             elif kind == "done":
                 break
         thread.join(timeout=5)
@@ -684,14 +712,14 @@ class AgentTurnRunner:
         tokens = result_holder.get("tokens", "")
         model = result_holder.get("model", self.model_name)
         if error:
-            yield "event: error\\ndata: " + _json.dumps(error) + "\\n\\n"
+            yield _sse_frame("error", error)
         else:
             if thinking:
-                yield "event: thinking\\ndata: " + _json.dumps(thinking) + "\\n\\n"
-            yield "event: answer\\ndata: " + _json.dumps(answer) + "\\n\\n"
+                yield _sse_frame("thinking", thinking)
+            yield _sse_frame("answer", answer)
             if tokens:
-                yield "event: tokens\\ndata: " + _json.dumps(tokens) + "\\n\\n"
-        yield "event: done\\ndata: " + _json.dumps(model) + "\\n\\n"
+                yield _sse_frame("tokens", tokens)
+        yield _sse_frame("done", model)
 
 
 def _shared_agent() -> Optional[Any]:

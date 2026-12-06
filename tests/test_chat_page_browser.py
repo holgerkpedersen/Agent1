@@ -121,8 +121,8 @@ def _stub_apis(page) -> None:
     # with the same event shape the server emits (answer + done).
     def _stream(route):
         body = (
-            'event: answer\\ndata: "pong from stub"\\n\\n'
-            'event: done\\ndata: "stub/model"\\n\\n'
+            'event: answer\ndata: "pong from stub"\n\n'
+            'event: done\ndata: "stub/model"\n\n'
         )
         route.fulfill(
             status=200,

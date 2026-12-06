@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +18,54 @@ from .metrics_collector import MetricsCollector
 from .types import AlertEvent, AlertRule
 
 logger = logging.getLogger(__name__)
+
+#: Client side of a connection that died under us. Normal browser lifecycle
+#: (tab closed, page reloaded, fetch aborted) - never a server fault.
+_CLIENT_DISCONNECT_ERRORS = (
+    ConnectionAbortedError,
+    BrokenPipeError,
+    ConnectionResetError,
+)
+
+
+class _QuietSocketserver:
+    """``handle_error`` for disconnects raised *before* the handler runs.
+
+    ``BaseHTTPRequestHandler`` guards its own writes, but a client that vanishes
+    between connect and request costs us a traceback from base
+    ``socketserver``: ``handle_one_request`` reads the request line from
+    ``rfile`` and on Windows an aborted connection surfaces there as
+    ``ConnectionAbortedError: [WinError 10053]`` - raised in the server's
+    thread, *outside* any handler code, so no ``try`` in this module can see
+    it. ``socketserver`` prints it to stderr for a routine reload.
+    """
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exception()
+        if isinstance(exc, _CLIENT_DISCONNECT_ERRORS):
+            # Expected: the peer is gone, so there is nothing to report and
+            # nobody to answer.
+            return
+        super().handle_error(request, client_address)  # type: ignore[misc]
+
+
+class _QuietThreadingHTTPServer(_QuietSocketserver, ThreadingHTTPServer):
+    """Threading server that ignores connections aborted by the client."""
+
+
+def _quiet_server_class(base: type) -> type:
+    """Return a server class wearing :class:`_QuietSocketserver`'s behaviour.
+
+    Callers that pass their own server class (tests, other transports) keep it -
+    only ``handle_error`` is overridden - so this stays a drop-in.
+    """
+    if getattr(base, "_client_disconnect_is_quiet", False):
+        return base
+    return type(
+        f"Quiet{base.__name__}",
+        (_QuietSocketserver, base),
+        {"_client_disconnect_is_quiet": True},
+    )
 
 
 class DashboardAPIHandler(BaseHTTPRequestHandler):
@@ -1053,7 +1102,9 @@ class DashboardAPIServer:
         if refresh is not None:
             self.set_refresh(refresh)
         self.configure(alert_rules or [], evaluate_alerts, self._refresh, chat)
-        server = ThreadingHTTPServer(("localhost", self._port), DashboardAPIHandler)
+        server = _quiet_server_class(ThreadingHTTPServer)(
+            ("localhost", self._port), DashboardAPIHandler
+        )
         self._server = server
         return server
 
