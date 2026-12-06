@@ -365,6 +365,7 @@ async def _run_chained_tool_loop(
                 trace=trace_writer,
                 context_limit_tokens=_ctx_tokens,
                 emit_thinking=getattr(agent, "_emit_thinking", None),
+                emit_tool=getattr(agent, "_emit_tool", None),
                 steering_source=getattr(_steer, "drain", None),
             )
             final_text, final_messages = await loop.run(

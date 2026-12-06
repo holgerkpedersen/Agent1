@@ -34,12 +34,41 @@ NODE = shutil.which("node")
 requires_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 #: Everything the renderer needs, in dependency order.
+#
+#  ``renderRich`` hands a prose segment to ``renderMarkdown``, so the whole
+#  markdown chain has to come along: extracting only the fence helpers would
+#  fail with "renderMarkdown is not defined" instead of testing anything.
 _NEEDED = (
     "actionButton",
+    "linkify",
+    "hasInlineMarkdown",
+    "inlineMode",
+    "inlineRest",
+    "appendMdLink",
+    "inlineMd",
+    "tableCells",
+    "cellAlign",
+    "looksLikeTable",
+    "inlineBlock",
+    "appendList",
+    "renderMarkdown",
     "splitFences",
     "codeBlock",
     "renderRich",
-    "linkify",
+)
+
+#: The module-level patterns the markdown chain reads.
+_CONSTS = (
+    "FENCE_RE",
+    "URL_RE",
+    "ATX_RE",
+    "HR_RE",
+    "BULLET_RE",
+    "NUMBERED_RE",
+    "QUOTE_RE",
+    "TABLE_SEP_RE",
+    "PATHISH_RE",
+    "MD_LINK_RE",
 )
 
 
@@ -100,11 +129,26 @@ class Node_ {
     this.type = "";
     this.hidden = false;
   }
-  set textContent(v) { this._text = String(v); this.children = []; }
+  get firstChild() { return this.children.length ? this.children[0] : null; }
+  // The real DOM property REPLACES the children with one text node; reading it
+  // walks the tree. A text node keeps its own text and has no children.
+  set textContent(value) {
+    this._text = null;
+    this.children = [];
+    if (value !== "" && value !== null && value !== undefined) {
+      this.appendChild(document.createTextNode(String(value)));
+    }
+  }
   get textContent() {
-    return this._text + this.children.map((c) => c.textContent).join("");
+    if (this.tag === "#text") return this._text;
+    return this.children.map((child) => child.textContent).join("");
   }
   appendChild(child) { this.children.push(child); return child; }
+  removeChild(child) {
+    const at = this.children.indexOf(child);
+    if (at >= 0) this.children.splice(at, 1);
+    return child;
+  }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener() {}
   querySelector() { return null; }
@@ -144,9 +188,7 @@ def _run_cases(cases: dict[str, str], tmp_path: Path) -> dict:
     driver = (
         _DOM
         + "\n"
-        + _extract_const("FENCE_RE")
-        + "\n"
-        + _extract_const("URL_RE")
+        + "\n".join(_extract_const(name) for name in _CONSTS)
         + "\n"
         + _extract_functions(_NEEDED)
         + "\n"
@@ -255,7 +297,15 @@ def test_page_renders_replies_through_the_block_aware_renderer() -> None:
     for expected in ("renderRich(turn.bubble, data.reply)",
                      "renderRich(turn.bubble, \"Error: \""):
         assert expected in html, f"missing render call: {expected}"
-    # linkify() must survive only as the prose sub-renderer.
-    assert re.search(r"linkify\(prose, segment\.content\)", html), (
-        "linkify() should now be called only for prose segments"
+    # linkify() survives only as an INLINE sub-renderer (inside markdown), never
+    # as the whole-prose renderer it used to be.
+    assert "function linkify(" in html
+    assert "linkify(prose, segment.content)" not in html, (
+        "prose must go through renderMarkdown(), not linkify() alone"
+    )
+    assert re.search(r"renderMarkdown\(prose, segment\.content\)", html), (
+        "prose segments must be rendered as markdown"
+    )
+    assert "linkify(span, text)" in html, (
+        "linkify() should still serve inline runs inside markdown"
     )

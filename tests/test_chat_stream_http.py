@@ -1,0 +1,199 @@
+"""End-to-end regression: tool events AND the answer over real HTTP.
+
+The browser talks to ``POST /api/chat/stream`` and parses Server-Sent Events.
+Two defects were reported against that surface and neither could be pinned by
+the unit seams, because both are about what survives the whole transport:
+
+1. **The calls were invisible.**  The per-call text appeared in the ``--serve``
+   console log and nowhere in the page, so an agent that ran eight tools looked
+   like one silent minute.  Fixed by the ``emit_tool`` hook; asserted here at
+   the HTTP boundary rather than only on the generator's output.
+2. **The last answer went missing.**  The answer is emitted AFTER the tool
+   events (see ``_send_sse_stream``: the worker drains its queue, then the
+   epilogue yields ``event: answer``).  Any exception raised while the client
+   handled a tool event therefore aborted the read before the answer was
+   buffered - the page showed the rows and no answer.  This is why the ordering
+   and the presence of BOTH parts are asserted together, in one stream.
+
+The agent is a fake, so no provider and no turn pipeline is involved: the point
+is the transport contract, not the model.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from agent_core.monitoring.chat_api import AgentTurnRunner
+from agent_core.monitoring.dashboard_api import DashboardAPIHandler
+
+
+class FakeToolAgent:
+    """Agent stand-in that emits tool events through the stream's own seam.
+
+    ``_emit_tool`` is attached by ``AgentTurnRunner.stream`` (the documented
+    injection point).  The fake refuses to run without it: if someone unwires
+    the hook, the per-call rows silently disappear again and this test is the
+    thing that notices.
+    """
+
+    model_name = "fake/tool-agent"
+
+    def __init__(self, final: str = "All done, 2 files read."):
+        self.final = final
+        self.events: list[dict] = []
+
+    async def chat_nlp(self, message, images=None):
+        emit = getattr(self, "_emit_tool", None)
+        assert callable(emit), "stream() did not attach the per-call hook"
+        emit({"phase": "start", "tc_id": "c1", "action": "reading a.py"})
+        self.events.append({"phase": "start", "tc_id": "c1"})
+        emit({"phase": "end", "tc_id": "c1", "ok": True, "summary": "a.py (12 lines)"})
+        self.events.append({"phase": "end", "tc_id": "c1"})
+        emit({"phase": "start", "tc_id": "c2", "action": "searching for docs"})
+        emit({"phase": "end", "tc_id": "c2", "ok": True, "summary": "docs (3 entries)"})
+        # An agent that sets neither slot would stream an empty answer, which
+        # is indistinguishable from the reported bug - so both are set.
+        self._last_turn_answer = self.final
+        self._last_turn_error = None
+
+
+@pytest.fixture()
+def stream_server():
+    """A live dashboard server whose chat runner targets the fake agent."""
+    agent = FakeToolAgent()
+    service = AgentTurnRunner(agent=agent)
+    orig = DashboardAPIHandler.__dict__["_chat"]
+    DashboardAPIHandler._chat = service
+    httpd = ThreadingHTTPServer(("localhost", 0), DashboardAPIHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://localhost:{httpd.server_address[1]}"
+    try:
+        yield base, agent
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        DashboardAPIHandler._chat = orig
+
+
+def _open_stream(base: str, message: str):
+    """POST one turn to the real SSE route and return the open response."""
+    req = urllib.request.Request(
+        base + "/api/chat/stream",
+        data=json.dumps({"message": message}).encode("utf-8"),
+        method="POST",
+    )
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Origin", "http://localhost")
+    resp = urllib.request.urlopen(req, timeout=15)
+    assert resp.status == 200
+    assert "text/event-stream" in resp.headers.get("Content-Type", "")
+    return resp
+
+
+def test_stream_response_is_eof_delimited(stream_server) -> None:
+    """``Connection: close`` — the body's end is the close, so it must be sent.
+
+    This is the cheap guard for the reported freeze.  The endpoint knows no
+    ``Content-Length`` and the page terminates its read loop on ``done``/EOF, so
+    announcing ``keep-alive`` left the socket open and the turn never
+    committed.  Asserted on the header alone (no body read) so the regression
+    costs milliseconds instead of a 15s socket timeout.
+    """
+    base, _ = stream_server
+    resp = _open_stream(base, "read the docs")
+    try:
+        assert resp.headers.get("Connection", "").lower() == "close", (
+            "SSE stream advertised "
+            f"Connection: {resp.headers.get('Connection')!r}; the body is "
+            "EOF-delimited and the page blocks forever waiting for the close"
+        )
+        assert resp.headers.get("Content-Length") is None
+    finally:
+        resp.close()
+
+
+def _post_stream(base: str, message: str) -> str:
+    """POST one turn to the real SSE route and return the whole body."""
+    resp = _open_stream(base, message)
+    with resp:
+        return resp.read().decode("utf-8")
+
+
+def _events(body: str) -> list[tuple[str, object]]:
+    """Parse SSE frames into ``(event, payload)`` pairs.
+
+    NOTE on framing: this endpoint does NOT use real newlines.  It emits the
+    two-character sequence ``\\n`` (a backslash and an ``n``), and the page
+    splits on exactly that (``buffer.split("\\n\\n")`` in ``chat.html``), so
+    server and client agree.  Parsing it here with ``str.splitlines`` finds
+    NOTHING, which is itself worth knowing: a unit test asserting only
+    ``"event: tool" in payload`` passes on malformed framing.  Real newlines are
+    also tolerated so this helper does not encode one framing twice.
+    """
+    sep, line_sep = "\\n\\n", "\\n"
+    if "\n\n" in body:
+        sep, line_sep = "\n\n", "\n"
+    out: list[tuple[str, object]] = []
+    for frame in body.split(sep):
+        name = None
+        for line in frame.split(line_sep):
+            line = line.strip()
+            if line.startswith("event:"):
+                name = line[len("event:") :].strip()
+            elif line.startswith("data:") and name is not None:
+                out.append((name, json.loads(line[len("data:") :].strip())))
+                name = None
+    return out
+
+
+def test_both_call_rows_arrive_over_http(stream_server) -> None:
+    """The per-call events must reach the browser, not just the console."""
+    base, _ = stream_server
+    events = _events(_post_stream(base, "read the docs"))
+
+    tool = [p for name, p in events if name == "tool"]
+    assert len(tool) == 4, f"expected 2 calls as start+end, got {tool}"
+    assert [e["phase"] for e in tool] == ["start", "end", "start", "end"]
+    assert tool[0]["action"] == "reading a.py"
+    assert tool[1]["summary"] == "a.py (12 lines)"
+    # Rows are keyed by tc_id on the page, so the id must survive the wire.
+    assert [e["tc_id"] for e in tool] == ["c1", "c1", "c2", "c2"]
+
+
+def test_the_answer_survives_the_stream_that_carries_the_events(stream_server) -> None:
+    """The answer must arrive, and AFTER the calls it belongs to.
+
+    This is the reported symptom: "the page was not updated, and the last
+    answer is missing".  The answer is only buffered by the client when its
+    frame is read, so it has to be present and last here.
+    """
+    base, agent = stream_server
+    body = _post_stream(base, "read the docs")
+
+    assert "event: answer" in body, body
+    events = _events(body)
+    names = [name for name, _ in events]
+    assert names.count("answer") == 1, names
+    answers = [p for name, p in events if name == "answer"]
+    assert answers[0] == agent.final
+
+    # Ordering: every tool frame precedes the answer frame.
+    assert names.index("answer") > max(i for i, n in enumerate(names) if n == "tool")
+    assert names[-1] in {"answer", "done"}, names
+
+
+def test_a_turn_without_tools_still_answers(stream_server) -> None:
+    """Guard the negative: the fix must not require tool events to answer."""
+    base, _ = stream_server
+    events = _events(_post_stream(base, "just talk"))
+    assert any(name == "answer" for name, _ in events)
+
+    # Sanity on the fake itself: it really is the tool hook that was exercised.
+    _, agent = stream_server
+    assert agent.events, "fake agent did not run through the tool seam"

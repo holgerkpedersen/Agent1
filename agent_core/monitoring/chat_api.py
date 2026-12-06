@@ -597,7 +597,16 @@ class AgentTurnRunner:
                     def _emit(note):
                         q.put(("thinking", note))
 
+                    def _emit_tool(event):
+                        # Per-CALL events: without this the page saw only the
+                        # round narration, so the individual tool calls were
+                        # visible in the --serve console log and nowhere in the
+                        # session the user is looking at.
+                        payload = event if isinstance(event, dict) else str(event)
+                        q.put(("tool", payload))
+
                     setattr(agent, "_emit_thinking", _emit)
+                    setattr(agent, "_emit_tool", _emit_tool)
                     _run_coro(agent.chat_nlp(message))
                     answer = str(getattr(agent, "_last_turn_answer", "") or "")
                     error = getattr(agent, "_last_turn_error", None)
@@ -636,6 +645,7 @@ class AgentTurnRunner:
                     try:
                         if agent is not None:
                             setattr(agent, "_emit_thinking", None)
+                            setattr(agent, "_emit_tool", None)
                             seam_ok("chat-emit-cleanup")
                     except Exception as exc:
                         # Leaving the hook attached makes a LATER turn emit into
@@ -663,6 +673,8 @@ class AgentTurnRunner:
                 continue
             if kind == "thinking":
                 yield f"event: thinking\\ndata: {_json.dumps(payload)}\\n\\n"
+            elif kind == "tool":
+                yield f"event: tool\\ndata: {_json.dumps(payload)}\\n\\n"
             elif kind == "done":
                 break
         thread.join(timeout=5)

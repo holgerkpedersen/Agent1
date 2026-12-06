@@ -266,11 +266,23 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     def _send_sse_stream(
         self, service: Any, message: str, reasoning_effort: Any
     ) -> None:
-        """Stream one turn as Server-Sent Events."""
+        """Stream one turn as Server-Sent Events.
+
+        The response is EOF-delimited: this is an HTTP/1.0 handler and no
+        ``Content-Length`` can be known up front, so the END OF THE BODY is the
+        connection close.  ``Connection: close`` is therefore not a nicety —
+        announcing ``keep-alive`` here left the socket open after ``event:
+        done``, and the page reads the stream with ``while (true) { await
+        reader.read() }``, which only exits on ``done === true``.  The reader
+        blocked forever AFTER the answer frame had already arrived, so the turn
+        never committed and the page looked frozen with the answer missing:
+        reported as "the page was not updated, and the last answer is missing".
+        ``send_header`` sets ``close_connection`` for us.
+        """
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        self.send_header("Connection", "close")
         self.end_headers()
         try:
             for event in service.stream(message, reasoning_effort=reasoning_effort):

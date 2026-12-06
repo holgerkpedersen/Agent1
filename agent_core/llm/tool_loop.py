@@ -839,12 +839,21 @@ class ToolLoopRunner:
         context_limit_tokens: int | None = None,
         usage_provider: Any = None,
         emit_thinking: Callable[[str], None] | None = None,
+        emit_tool: Callable[[dict[str, Any]], None] | None = None,
         steering_source: Callable[[], list[str]] | None = None,
         steering_queue: Any = None,
     ):
         if steering_source is None and steering_queue is not None:
             steering_source = getattr(steering_queue, "drain", None)
         self._emit_thinking = emit_thinking
+        #: Per-CALL observer for a non-terminal consumer (the dashboard chat).
+        #: ``emit_thinking`` only carries the round's narration, so a browser
+        #: saw the plan but never the individual calls: an agent that ran eight
+        #: tools looked like one silent minute.  This hook receives one event at
+        #: the START of each executed call and one at its END, in plain language
+        #: (no tool-name/argument dump: the same wording NORMAL display uses).
+        #: Every call site is fail-open, so a broken consumer never breaks a run.
+        self._emit_tool = emit_tool
         #: Mid-run user steering (see :mod:`agent_core.steering`).  A callable
         #: returning the pending messages and CLEARING them (``drain``).  The
         #: loop calls it at safe checkpoints — between iterations, and after a
@@ -1065,6 +1074,28 @@ class ToolLoopRunner:
         """Emit one trace event when a sink is attached; never raises."""
         if self._trace is not None:
             self._trace.emit({"kind": kind, "layer": layer, **fields})
+
+    def _emit_tool_event(self, **fields: Any) -> None:
+        """Publish one per-CALL event to a live consumer; never raises.
+
+        ``emit_thinking`` carries only the round's narration, so a browser
+        consumer saw the PLAN and then a long silence while the calls ran: the
+        individual calls were visible in the ``--serve`` console log and
+        nowhere in the session.  This hook is that second channel — one event
+        when a call starts and one when it ends, with the same plain-language
+        wording NORMAL display uses (``action`` / ``ok`` + a one-line
+        ``summary``), so no tool-name or argument dump reaches the page.
+
+        Fail-open on purpose: a consumer that raises (a dead SSE queue, a
+        closed tab) must never break a running turn.
+        """
+        emit = getattr(self, "_emit_tool", None)
+        if not callable(emit):
+            return
+        try:
+            emit(dict(fields))
+        except Exception:  # a broken consumer must not break the turn
+            pass
 
     async def _display_narration(self, text: str) -> str:
         """Replace leaked ``<think>`` reasoning with a short LLM summary.
@@ -1595,6 +1626,15 @@ class ToolLoopRunner:
                     tc_id=tc_id,
                     duplicate=False,
                 )
+                #: Per-CALL visibility for a live consumer (dashboard chat):
+                #: the call is announced BEFORE it runs, so the page shows the
+                #: action while it happens instead of after the turn ends.
+                self._emit_tool_event(
+                    phase="start",
+                    iteration=iteration,
+                    tc_id=tc_id,
+                    action=_normal_action_phrase(tool_name, args),
+                )
                 t_call = time.monotonic()
                 affected: list[str] = []
                 try:
@@ -1653,6 +1693,18 @@ class ToolLoopRunner:
                     duration_s=time.monotonic() - t_call,
                     result=truncate(result_str, RESULT_CAP),
                     affected_files=affected,
+                )
+                #: Close the per-CALL event the consumer saw opened, in EVERY
+                #: display mode: the browser renders its own "thinking" area, so
+                #: a call that appeared as started must also appear as finished
+                #: (the display mode governs the CONSOLE, not the page).
+                _event_ok, _event_text = _normal_evidence(tool_name, args, result_str)
+                self._emit_tool_event(
+                    phase="end",
+                    iteration=iteration,
+                    tc_id=tc_id,
+                    ok=bool(_event_ok),
+                    summary=str(_event_text),
                 )
                 if self.display_mode == DisplayMode.NORMAL:
                     # Collect ONE evidence line for this result; it is printed
