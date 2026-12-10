@@ -369,3 +369,602 @@ class TestRealCorpusIntegration:
             == ""
         )
         clear_index_cache()
+
+
+class TestVerificationMetadata:
+    """MemGuard-style verification metadata + failed-test admission gate."""
+
+    def _graph(self, tmp_path, name, events):
+        from harnessfix.htir import compile_trace
+
+        p = _trace(tmp_path, name, events)
+        return compile_trace(p)
+
+    def test_episode_carries_verification_metadata(self, tmp_path):
+        graph = self._graph(
+            tmp_path,
+            "v1.jsonl",
+            _successful_events(
+                "v1",
+                "ImportError in foo",
+                file="agent_core/foo.py",
+                err="ImportError: cannot import name 'keyboard'",
+            ),
+        )
+        ep = extract_episode(graph)
+        assert ep is not None
+        v = ep.meta["verification"]
+        assert v["status"] == "unverified"
+        assert 0.0 < v["confidence"] < 1.0
+        assert v["uncertainty"]
+        assert v["conflicts"] == []
+        assert v["archival_state"] == "active"
+
+    def test_failed_tests_never_admitted(self, tmp_path):
+        events = [
+            _begin("v2", "fix the failing tests in bar.py"),
+            _tool(
+                "v2",
+                "run",
+                {"command": "pytest"},
+                result=(
+                    "FAILED tests/test_x.py::test_y - AssertionError"
+                    "\n=== 1 failed in 0.5s ==="
+                ),
+            ),
+            _llm(
+                "v2",
+                (
+                    "Fixed it; the failing test now passes with a full explanation"
+                    " of the change and rationale for why it is correct now."
+                ),
+                n=3,
+            ),
+            _loop_end("v2", "completed"),
+        ]
+        graph = self._graph(tmp_path, "v2.jsonl", events)
+        assert extract_episode(graph) is None
+        assert successful_episodes(str(tmp_path)) == []
+
+    def test_pass_signal_marks_verified(self, tmp_path):
+        events = [
+            _begin("v3", "ImportError in baz.py"),
+            _tool(
+                "v3",
+                "run",
+                {"command": "pytest"},
+                result="=== 12 passed in 0.5s ===",
+            ),
+            _llm(
+                "v3",
+                (
+                    "Fixed it; the failing test now passes with a full explanation"
+                    " of the change and rationale for why it is correct now."
+                ),
+                n=3,
+            ),
+            _loop_end("v3", "completed"),
+        ]
+        graph = self._graph(tmp_path, "v3.jsonl", events)
+        ep = extract_episode(graph)
+        assert ep is not None
+        v = ep.meta["verification"]
+        assert v["status"] == "verified"
+        assert v["confidence"] > 0.5
+
+    def test_guard_with_answer_recorded_as_conflict(self, tmp_path):
+        events = [
+            _begin("v4", "task"),
+            _tool("v4", "write", {"path": "c.py"}),
+            _llm(
+                "v4",
+                (
+                    "I delivered the final answer with a full explanation"
+                    " of the fix and why it works correctly here."
+                ),
+                n=2,
+            ),
+            _loop_end("v4", "stuck"),
+        ]
+        graph = self._graph(tmp_path, "v4.jsonl", events)
+        ep = extract_episode(graph)
+        assert ep is not None
+        v = ep.meta["verification"]
+        assert any("stuck" in c for c in v["conflicts"])
+
+    def test_completed_without_answer_recorded_as_conflict(self, tmp_path):
+        events = [
+            _begin("v5", "task"),
+            _tool("v5", "write", {"path": "d.py"}),
+            _loop_end("v5", "completed"),
+        ]
+        graph = self._graph(tmp_path, "v5.jsonl", events)
+        ep = extract_episode(graph)
+        assert ep is not None
+        v = ep.meta["verification"]
+        assert any("final answer" in c for c in v["conflicts"])
+
+    def test_retrieve_filters_by_verification(self, tmp_path):
+        ev_verified = [
+            _begin("v6a", "ImportError in foo.py"),
+            _tool(
+                "v6a",
+                "run",
+                {"command": "pytest"},
+                result="=== 12 passed in 0.5s ===",
+            ),
+            _llm(
+                "v6a",
+                (
+                    "Fixed it; the failing test now passes with a full explanation"
+                    " of the change and rationale for why it is correct now."
+                ),
+                n=3,
+            ),
+            _loop_end("v6a", "completed"),
+        ]
+        ev_unverified = _successful_events(
+            "v6b", "ImportError in foo.py", file="agent_core/foo.py"
+        )
+        _trace(tmp_path, "v6a.jsonl", ev_verified)
+        _trace(tmp_path, "v6b.jsonl", ev_unverified)
+        eps = successful_episodes(str(tmp_path))
+        assert len(eps) == 2
+        idx = EpisodeIndex(eps, embedder=HashEmbedder())
+        out_all = idx.retrieve("ImportError in foo.py", mode="implement", k=3)
+        assert len(out_all) == 2
+        out_verified = idx.retrieve(
+            "ImportError in foo.py", mode="implement", k=3, verification="verified"
+        )
+        assert len(out_verified) == 1
+        assert out_verified[0].task_id == "v6a"
+
+    @pytest.mark.parametrize("bad", ["verified", None, ["verified"], 42])
+    def test_retrieve_verification_filter_tolerates_malformed_meta(self, tmp_path, bad):
+        """Malformed trust metadata must not crash the filter nor guess a status.
+
+        Regression: the filter used ``meta.get("verification", {}).get("status")``
+        which raises AttributeError when ``verification`` is a string / None /
+        list / number - contradicting the module rule that malformed metadata
+        falls back to the unverified tier, never to a guess of "trusted".
+        """
+        _trace(tmp_path, "v8a.jsonl", _verified_events("v8a", "ImportError in foo.py"))
+        _trace(
+            tmp_path,
+            "v8b.jsonl",
+            _successful_events(
+                "v8b", "ImportError in foo.py", file="agent_core/foo.py"
+            ),
+        )
+        eps = successful_episodes(str(tmp_path))
+        assert len(eps) == 2
+        by_task = {ep.task_id: ep for ep in eps}
+        # Corrupt the unverified episode's trust metadata (meta is a plain
+        # dict even though Episode is frozen).
+        by_task["v8b"].meta["verification"] = bad
+        idx = EpisodeIndex(eps, embedder=HashEmbedder())
+        out_verified = idx.retrieve(
+            "ImportError in foo.py", mode="implement", k=3, verification="verified"
+        )
+        assert [ep.task_id for ep in out_verified] == ["v8a"]
+        # The malformed episode has NO status: it must not match "unverified"
+        # either (excluded, never guessed).
+        out_unverified = idx.retrieve(
+            "ImportError in foo.py", mode="implement", k=3, verification="unverified"
+        )
+        assert out_unverified == []
+        # Unfiltered retrieval still works and still ranks the malformed
+        # episode at the unverified tier (no crash in _verification_confidence).
+        out_all = idx.retrieve("ImportError in foo.py", mode="implement", k=3)
+        assert len(out_all) == 2
+
+    def test_format_notes_renders_verification_line(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AGENT_RAG_EPISODES", "1")
+        clear_index_cache()
+        _trace(
+            tmp_path,
+            "v7.jsonl",
+            [
+                _begin("v7", "ImportError in foo.py"),
+                _tool(
+                    "v7",
+                    "run",
+                    {"command": "pytest"},
+                    result="=== 12 passed in 0.5s ===",
+                ),
+                _llm(
+                    "v7",
+                    (
+                    "Fixed it; the failing test now passes with a full explanation"
+                    " of the change and rationale for why it is correct now."
+                ),
+                    n=3,
+                ),
+                _loop_end("v7", "completed"),
+            ],
+        )
+        block = format_episodic_notes(
+            "ImportError in foo.py",
+            mode="implement",
+            workspace=str(tmp_path),
+            embedder=HashEmbedder(),
+        )
+        assert "verification: verified" in block
+        clear_index_cache()
+
+
+class _ControlledEmbedder:
+    """Exact-vector fake so cosine similarity is fully determined by the table.
+
+    Legitimate injection point (EpisodeIndex takes ``embedder=``); it controls
+    only the *similarity* input to ranking, never the trust metadata derivation
+    (episodes are still built via the real trace -> episode path).
+    """
+
+    def __init__(self, vectors):  # dict text -> list[float]
+        self._vectors = dict(vectors)
+        self.dim = len(next(iter(vectors.values()))) if vectors else 4
+
+    def from_string(self, text):
+        import numpy as np
+
+        vec = self._vectors.get(text)
+        return np.array(vec if vec is not None else [0.0] * self.dim, dtype=np.float64)
+
+
+def _verified_events(task, problem, file="agent_core/foo.py"):
+    return [
+        _begin(task, problem),
+        _tool(task, "write", {"path": file}, result="Written"),
+        _tool(
+            task,
+            "run",
+            {"command": "pytest tests/test_foo.py -q"},
+            result="=== 12 passed in 0.5s ===",
+        ),
+        _llm(
+            task,
+            (
+                "Fixed it; the failing test now passes with a full explanation"
+                " of the change and rationale for why it is correct now."
+            ),
+            n=3,
+        ),
+        _loop_end(task, "completed"),
+    ]
+
+
+class TestLimitationCircumventions:
+    def test_render_shows_conflicts_line(self, tmp_path):
+        events = [
+            _begin("c1", "ImportError in foo.py"),
+            _tool("c1", "write", {"path": "agent_core/foo.py"}, result="Written"),
+            _llm(
+                "c1",
+                (
+                    "Fixed it; the failing test now passes with a full explanation"
+                    " of the change and rationale for why it is correct now."
+                ),
+                n=2,
+            ),
+            _loop_end("c1", "stuck"),
+        ]
+        graph = self._graph(tmp_path, "c1.jsonl", events)
+        ep = extract_episode(graph)
+        assert ep is not None
+        rendered = ep.render()
+        assert "conflicts:" in rendered
+        assert "stuck" in rendered
+
+    def test_render_shows_uncertainty_line(self, tmp_path):
+        events = _successful_events(
+            "c2",
+            "ImportError in foo.py",
+            file="agent_core/foo.py",
+            err="ImportError: cannot import name 'keyboard'",
+        )
+        graph = self._graph(tmp_path, "c2.jsonl", events)
+        ep = extract_episode(graph)
+        assert ep is not None
+        rendered = ep.render()
+        assert "uncertainty:" in rendered
+        assert "no verification signal" in rendered
+
+    def _controlled_index(self, tmp_path, events_by_task):
+        for task, events in events_by_task.items():
+            _trace(tmp_path, f"{task}.jsonl", events)
+        eps = successful_episodes(str(tmp_path))
+        return eps
+
+    def test_retrieve_verified_beats_unverified_at_comparable_similarity(
+        self, tmp_path
+    ):
+        ev_v = _verified_events("r1v", "ImportError in foo.py")
+        ev_u = _successful_events(
+            "r2u",
+            "ImportError in foo.py",
+            file="agent_core/foo.py",
+            err="ImportError: cannot import name 'keyboard'",
+        )
+        eps = self._controlled_index(tmp_path, {"r1v": ev_v, "r2u": ev_u})
+        assert len(eps) == 2
+        by_task = {ep.task_id: ep for ep in eps}
+        # Query vector [1,0,0,0]; verified episode at raw sim 0.7 (lower than
+        # unverified's 0.9) but with 3x the confidence -> must rank first.
+        table = {
+            by_task["r1v"].index_text: [0.7, 0.7141428428542856, 0.0, 0.0],
+            by_task["r2u"].index_text: [0.9, 0.4358898943540673, 0.0, 0.0],
+            "ImportError in foo.py": [1.0, 0.0, 0.0, 0.0],
+        }
+        idx = EpisodeIndex(eps, embedder=_ControlledEmbedder(table))
+        out = idx.retrieve("ImportError in foo.py", mode="implement", k=3)
+        assert [ep.task_id for ep in out] == ["r1v", "r2u"]
+
+    def test_retrieve_preserves_similarity_order_when_confidence_equal(self, tmp_path):
+        ev_a = _successful_events(
+            "r3a",
+            "ImportError in foo.py",
+            file="agent_core/foo.py",
+            err="ImportError: cannot import name 'keyboard'",
+        )
+        ev_b = _successful_events(
+            "r3b",
+            "ValueError in bar.py",
+            file="agent_core/bar.py",
+            err="ValueError: something happened with the value here",
+        )
+        eps = self._controlled_index(tmp_path, {"r3a": ev_a, "r3b": ev_b})
+        assert len(eps) == 2
+        by_task = {ep.task_id: ep for ep in eps}
+        # Both unverified (same confidence) -> raw similarity order preserved.
+        table = {
+            by_task["r3a"].index_text: [0.9, 0.4358898943540673, 0.0, 0.0],
+            by_task["r3b"].index_text: [0.7, 0.7141428428542856, 0.0, 0.0],
+            "ImportError in foo.py": [1.0, 0.0, 0.0, 0.0],
+        }
+        idx = EpisodeIndex(eps, embedder=_ControlledEmbedder(table))
+        out = idx.retrieve("ImportError in foo.py", mode="implement", k=3)
+        assert [ep.task_id for ep in out] == ["r3a", "r3b"]
+
+    def _graph(self, tmp_path, name, events):
+        p = _trace(tmp_path, name, events)
+        from harnessfix.htir import compile_trace
+
+        return compile_trace(p)
+
+
+def _call(task, tool, args, tc="tc1", n=1):
+    """tool_call event mirroring the real trace shape (command in args_hash)."""
+    return {
+        "task_id": task,
+        "ts": 3.0,
+        "kind": "tool_call",
+        "layer": "tool_interface",
+        "iteration": n,
+        "tool": tool,
+        "tc_id": tc,
+        "args_hash": json.dumps(args),
+    }
+
+
+def _res(task, args, result, tc="tc1"):
+    """tool_result event: real traces carry the command in args_hash AND the
+    harness-recorded [EXIT CODE: N] marker inside `result`."""
+    return {
+        "task_id": task,
+        "ts": 3.5,
+        "kind": "tool_result",
+        "layer": "tool_interface",
+        "tool": "run",
+        "tc_id": tc,
+        "args_hash": json.dumps(args),
+        "result": result,
+    }
+
+
+class TestHarnessExitCodeAttestation:
+    """The harness records each run-tool exit code as ``[EXIT CODE: N]`` in
+    the tool_result payload (paired with a test command via tc_id).  That is
+    ground truth about that command - not model prose - so it outranks the
+    self-reported pytest-summary signal."""
+
+    def _graph(self, tmp_path, name, events):
+        from harnessfix.htir import compile_trace
+
+        return compile_trace(_trace(tmp_path, name, events))
+
+    _ANSWER = (
+        "Fixed by adjusting imports; full explanation of the change and why "
+        "the suite is green now included for completeness."
+    )
+
+    def test_attested_zero_exit_is_verified(self, tmp_path):
+        from harnessfix.episodes import verification_metadata
+
+        graph = self._graph(
+            tmp_path,
+            "e1.jsonl",
+            [
+                _begin("e1", "ImportError in foo.py"),
+                _call("e1", "run", {"command": "python -m pytest tests/test_foo.py"}),
+                _res(
+                    "e1",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "4 passed in 0.5s\n[EXIT CODE: 0]",
+                ),
+                _llm("e1", self._ANSWER, n=3),
+                _loop_end("e1", "completed"),
+            ],
+        )
+        v = verification_metadata(graph)
+        assert v["status"] == "verified"
+        assert v["confidence"] >= 0.8
+        assert "exit code" in v["uncertainty"].lower()
+
+    def test_attested_nonzero_exit_never_admitted(self, tmp_path):
+        from harnessfix.episodes import verification_metadata
+
+        graph = self._graph(
+            tmp_path,
+            "e2.jsonl",
+            [
+                _begin("e2", "ImportError in foo.py"),
+                _call("e2", "run", {"command": "python -m pytest tests/test_foo.py"}),
+                _res(
+                    "e2",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "[EXIT CODE: 1]",
+                ),
+                _llm("e2", self._ANSWER, n=3),
+                _loop_end("e2", "completed"),
+            ],
+        )
+        assert verification_metadata(graph)["status"] == "failed"
+        assert extract_episode(graph) is None
+
+    def test_unrelated_nonzero_exit_does_not_fail(self, tmp_path):
+        graph = self._graph(
+            tmp_path,
+            "e3.jsonl",
+            [
+                _begin("e3", "ImportError in foo.py"),
+                _call("e3", "run", {"command": "grep -r needle src/"}),
+                _res("e3", {"command": "grep -r needle src/"}, "[EXIT CODE: 1]"),
+                _llm("e3", self._ANSWER, n=3),
+                _loop_end("e3", "completed"),
+            ],
+        )
+        ep = extract_episode(graph)
+        assert ep is not None
+        assert ep.meta["verification"]["status"] == "unverified"
+
+    def test_attested_zero_beats_stale_failed_prose(self, tmp_path):
+        from harnessfix.episodes import verification_metadata
+
+        graph = self._graph(
+            tmp_path,
+            "e4.jsonl",
+            [
+                _begin("e4", "ImportError in foo.py"),
+                _tool(
+                    "e4",
+                    "run",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    result="FAILED tests/test_foo.py::test_a\n1 failed in 0.5s",
+                ),
+                _call("e4", "run", {"command": "python -m pytest tests/test_foo.py"}),
+                _res(
+                    "e4",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "1 passed in 0.5s\n[EXIT CODE: 0]",
+                ),
+                _llm("e4", self._ANSWER, n=3),
+                _loop_end("e4", "completed"),
+            ],
+        )
+        v = verification_metadata(graph)
+        assert v["status"] == "verified"
+
+    def test_prose_exit_marker_is_not_attestation(self, tmp_path):
+        from harnessfix.episodes import verification_metadata
+
+        graph = self._graph(
+            tmp_path,
+            "e5.jsonl",
+            [
+                _begin("e5", "ImportError in foo.py"),
+                _llm(
+                    "e5",
+                    "Docs say: run the suite and check `[EXIT CODE: 0]` after pytest.",
+                    n=2,
+                ),
+                _tool(
+                    "e5",
+                    "run",
+                    {"command": "python -m pytest tests/"},
+                    result="no marker here",
+                ),
+                _llm("e5", self._ANSWER, n=3),
+                _loop_end("e5", "completed"),
+            ],
+        )
+        v = verification_metadata(graph)
+        assert v["status"] == "unverified"
+
+    def test_multi_run_gate_last_code_decides(self, tmp_path):
+        """Real fix traces run tests red first and green last; the gate the
+        run ENDS on is what episodic memory should record."""
+        from harnessfix.episodes import verification_metadata
+
+        graph = self._graph(
+            tmp_path,
+            "e6.jsonl",
+            [
+                _begin("e6", "ImportError in foo.py"),
+                _call(
+                    "e6",
+                    "run",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    tc="a",
+                ),
+                _res(
+                    "e6",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "[EXIT CODE: 1]",
+                    tc="a",
+                ),
+                _call(
+                    "e6",
+                    "run",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    tc="b",
+                ),
+                _res(
+                    "e6",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "[EXIT CODE: 0]",
+                    tc="b",
+                ),
+                _llm("e6", self._ANSWER, n=3),
+                _loop_end("e6", "completed"),
+            ],
+        )
+        v = verification_metadata(graph)
+        assert v["status"] == "verified"
+
+        # Ending on red: the same trace with the runs swapped is failed.
+        graph = self._graph(
+            tmp_path,
+            "e7.jsonl",
+            [
+                _begin("e7", "ImportError in foo.py"),
+                _call(
+                    "e7",
+                    "run",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    tc="a",
+                ),
+                _res(
+                    "e7",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "[EXIT CODE: 0]",
+                    tc="a",
+                ),
+                _call(
+                    "e7",
+                    "run",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    tc="b",
+                ),
+                _res(
+                    "e7",
+                    {"command": "python -m pytest tests/test_foo.py"},
+                    "[EXIT CODE: 1]",
+                    tc="b",
+                ),
+                _llm("e7", self._ANSWER, n=3),
+                _loop_end("e7", "completed"),
+            ],
+        )
+        assert verification_metadata(graph)["status"] == "failed"
+        assert extract_episode(graph) is None

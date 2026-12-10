@@ -14,6 +14,11 @@ dependency-free embedder (harnessfix.embed) and answers two query modes:
 The feature is opt-in via ``AGENT_RAG_EPISODES`` (default off) so the default
 prompt is byte-identical to before.  When disabled, or when the corpus has no
 successful episodes, ``format_episodic_notes`` returns ``""``.
+
+Ranking: similarity is weighted by the episode's verification confidence (a
+verified run outranks a merely-unverified one at equal relevance); missing or
+malformed trust metadata falls back to the unverified tier (0.25), never to a
+guess of "trusted".
 """
 
 from __future__ import annotations
@@ -40,6 +45,40 @@ _ERROR_RE = re.compile(
 def _enabled() -> bool:
     val = os.environ.get("AGENT_RAG_EPISODES", "")
     return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _verification_confidence(ep) -> float:
+    """Trust weight for ranking; untrusted by default when metadata is absent."""
+    meta = ep.meta if isinstance(ep.meta, dict) else {}
+    v = meta.get("verification")
+    conf = v.get("confidence") if isinstance(v, dict) else None
+    try:
+        value = float(conf)
+    except (TypeError, ValueError):
+        return 0.25
+    return value if value > 0 else 0.25
+
+
+def _verification_status(ep) -> Optional[str]:
+    """Status for filtering; malformed metadata has NO status (never a guess).
+
+    Mirrors the isinstance guard in ``_verification_confidence``: a
+    ``verification`` value that is not a dict (string, None, list, ...) must
+    not raise here - it simply cannot match any requested status.
+    """
+    meta = ep.meta if isinstance(ep.meta, dict) else {}
+    v = meta.get("verification")
+    status = v.get("status") if isinstance(v, dict) else None
+    return status if isinstance(status, str) else None
+
+
+def _weighted_score(sim: float, ep) -> float:
+    """Ranking key: semantic relevance weighted by verification trust.
+
+    Similarity still dominates at large gaps; equal similarity lets a
+    higher-confidence (verified) episode outrank an unverified one.
+    """
+    return sim * _verification_confidence(ep)
 
 
 def _embedder() -> Embedder:
@@ -94,7 +133,11 @@ class EpisodeIndex:
         return cls(eps, embedder=embedder)
 
     def retrieve(
-        self, query: str, mode: str = "implement", k: int = 3
+        self,
+        query: str,
+        mode: str = "implement",
+        k: int = 3,
+        verification: Optional[str] = None,
     ) -> List[Episode]:
         if not self._episodes:
             return []
@@ -104,6 +147,15 @@ class EpisodeIndex:
         for h in hits:
             ep = self._episodes[h["metadata"]["episode_index"]]
             scored.append((float(h["similarity_score"]), ep))
+
+        if verification is not None:
+            scored = [
+                (sim, ep)
+                for sim, ep in scored
+                if _verification_status(ep) == verification
+            ]
+        if not scored:
+            return []
 
         if mode == "fix":
             q_stems, q_errors = _query_signals(query)
@@ -115,10 +167,12 @@ class EpisodeIndex:
                     or (q_errors & set(ep.error_classes))
                 ]
                 if filtered:
-                    filtered.sort(key=lambda x: x[0], reverse=True)
+                    filtered.sort(
+                        key=lambda x: _weighted_score(x[0], x[1]), reverse=True
+                    )
                     return [ep for _, ep in filtered[:k]]
 
-        scored.sort(key=lambda x: x[0], reverse=True)
+        scored.sort(key=lambda x: _weighted_score(x[0], x[1]), reverse=True)
         return [ep for _, ep in scored[:k]]
 
 
@@ -151,6 +205,7 @@ def format_episodic_notes(
     workspace: str,
     k: int = 3,
     embedder: Optional[Embedder] = None,
+    verification: Optional[str] = None,
 ) -> str:
     """Return a ``## SUCCESSFUL RUN EXAMPLES`` block, or ``""`` when off/empty."""
     if not _enabled():
@@ -161,7 +216,7 @@ def format_episodic_notes(
         return ""
     if idx is None:
         return ""
-    eps = idx.retrieve(query, mode=mode, k=k)
+    eps = idx.retrieve(query, mode=mode, k=k, verification=verification)
     if not eps:
         return ""
     lines = [f"\n## SUCCESSFUL RUN EXAMPLES (episodic memory, {len(eps)} episode(s))"]
