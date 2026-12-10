@@ -15,6 +15,7 @@ import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -69,6 +70,42 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from agent import Agent
 
 logger = logging.getLogger(__name__)
+
+
+def _first_run_hint() -> None:
+    """Phase 2 first-run UX: no .env and no reachable provider.
+
+    Print a 3-line hint instead of failing deeper.
+    """
+    try:
+        if _env_file_exists():
+            return
+        from agent_core.setup_wizard import probe_provider
+
+        reachable, _detail = probe_provider()
+        if reachable:
+            return
+        print(yellow("First run: no .env file and no provider reachable."))
+        print(yellow("Run `python agent.py --setup` to configure the provider."))
+        print(yellow("Then restart this session."))
+    except Exception:  # a broken hint must never stop the REPL
+        pass
+
+
+def _env_file_exists() -> bool:
+    """True if a .env file exists, searching upward from the cwd.
+
+    Same search as ``agent_core.config._load_env_file``: walk up from
+    the current directory looking for a ``.env`` file.
+    """
+    search_dir = Path.cwd()
+    while True:
+        if (search_dir / ".env").is_file():
+            return True
+        parent = search_dir.parent
+        if parent == search_dir:
+            return False
+        search_dir = parent
 
 
 def _agent_mod() -> Any:
@@ -376,6 +413,7 @@ async def run_interactive() -> None:
     print(banner)
     print(blue("Agent Interactive Mode with LM Studio"))
     print(f"Workspace: {cyan(agent.workspace)}")
+    _first_run_hint()
     try:
         from agent_core.workspace import describe_workspace_mismatch
 

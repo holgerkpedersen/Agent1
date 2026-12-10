@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent1 Setup Readiness Plan</title>
+<style>
+:root { --fg:#1a202c; --muted:#4a5568; --accent:#2b6cb0; --bg:#fdfdfd;
+        --card:#ffffff; --border:#e2e8f0; --code-bg:#f1f5f9; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.65 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; }
+main { max-width:860px; margin:2rem auto 4rem; padding:2.5rem 3rem;
+       background:var(--card); border:1px solid var(--border); border-radius:12px;
+       box-shadow:0 1px 3px rgba(0,0,0,.06); }
+h1 { font-size:1.9rem; border-bottom:3px solid var(--accent); padding-bottom:.4rem; margin-top:0; }
+h2 { font-size:1.45rem; margin-top:2.2rem; color:#2c5282;
+     border-bottom:1px solid var(--border); padding-bottom:.25rem; }
+h3 { font-size:1.15rem; margin-top:1.6rem; }
+a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+code { background:var(--code-bg); padding:.15em .4em; border-radius:4px;
+       font-size:.88em; font-family:'Cascadia Code',Consolas,Menlo,monospace; }
+pre { background:var(--code-bg); padding:1rem 1.2rem; border-radius:8px; overflow-x:auto;
+      border:1px solid var(--border); }
+pre code { background:none; padding:0; }
+table { border-collapse:collapse; width:100%; margin:1.2rem 0; font-size:.94em; }
+th,td { border:1px solid var(--border); padding:.55rem .8rem; text-align:left; }
+th { background:#edf2f7; }
+tr:nth-child(even) td { background:#f8fafc; }
+blockquote { margin:1rem 0; padding:.6rem 1.2rem; border-left:4px solid var(--accent);
+             background:#ebf8ff; border-radius:0 8px 8px 0; color:var(--muted); }
+hr { border:none; border-top:1px solid var(--border); margin:2rem 0; }
+li { margin:.3rem 0; }
+strong { color:#1a202c; }
+@media (max-width:640px){ main{margin:0;border-radius:0;padding:1.5rem;} }
+</style>
+</head>
+<body>
+<main>
+<h1 id="agent1-setup-readiness-plan">Agent1 Setup Readiness Plan</h1>
+<p><strong>Goal:</strong> a freshly cloned repo on any new machine should reach a working,
+configured Agent1 with minimal friction — and ideally without leaving the
+terminal.</p>
+<hr />
+<h2 id="0-answer-to-the-core-question-app-vs-serve-setup-page">0. Answer to the core question: app vs <code>--serve</code> setup page?</h2>
+<p><strong>Neither, primarily.</strong> The right answer is a <strong>CLI-first setup wizard</strong>
+(<code>python agent.py --setup</code>), with an optional browser page later served by the
+existing <code>--serve</code> infrastructure.</p>
+<p>Why not a standalone app first:</p>
+<ul>
+<li>Agent1 already ships everything needed in-process: <code>.env.example</code>, the
+  provider failover chain, <code>model.json</code> persistence, and console scripts
+  (<code>agent</code>, <code>agent-dashboard</code>) in <code>pyproject.toml</code>. A separate installer app
+  would duplicate that logic and drift from it.</li>
+<li>The repo is used headless (CI runners, remote shells). An app cannot serve
+  those; a CLI flag can.</li>
+</ul>
+<p>Why not <em>only</em> the <code>--serve</code> setup page:</p>
+<ul>
+<li><code>--serve</code> currently starts <strong>metrics only</strong> — <code>agent_core.cli.interactive.main()</code>
+  calls <code>mod.run_dashboard_server()</code> and returns before any session/workspace
+  is resolved (<code>interactive.py</code>, <code>"--serve" in sys.argv</code> branch). A setup page
+  needs config <em>writing</em> (<code>.env</code>, model choice), which today has <strong>no HTTP
+  endpoint at all</strong>: the dashboard API explicitly refuses to write
+  configuration ("there is NO endpoint that can read or write mcp.json").</li>
+<li>Secrets entered into a browser form must be handled carefully; CLI input
+  (<code>getpass</code>) avoids that problem entirely for v1.</li>
+</ul>
+<p><strong>Decision:</strong> build the wizard as a CLI command first (phases 1–2). Then, if a
+GUI is still wanted, add <code>GET /setup</code> + <code>POST /api/setup/apply</code> to
+<code>DashboardAPIHandler</code> behind the existing localhost-only bind and CSRF guard —
+the page becomes a thin frontend over the <em>same</em> wizard module (phase 3).</p>
+<hr />
+<h2 id="1-current-state-verified-against-code">1. Current state (verified against code)</h2>
+<p>What already exists and helps:</p>
+<table>
+<thead>
+<tr>
+<th>Asset</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.env.example</code></td>
+<td>Tracked, annotated, complete (222 lines)</td>
+</tr>
+<tr>
+<td><code>pip install -e ".[dev]"</code></td>
+<td>Works; extras mirror lazy imports</td>
+</tr>
+<tr>
+<td>Console scripts</td>
+<td><code>agent</code>, <code>agent-dashboard</code>, <code>agent-bench</code> defined</td>
+</tr>
+<tr>
+<td>Provider failover</td>
+<td>Ordered chain + quota guard, automatic</td>
+</tr>
+<tr>
+<td>CI</td>
+<td>ruff (blocking), mypy (advisory), full pytest on Ubuntu+Windows, wheel build job</td>
+</tr>
+<tr>
+<td>Local hooks</td>
+<td><code>.githooks/pre-commit</code> (ruff) + <code>commit-msg</code>, but <strong>not auto-installed</strong></td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>localhost-only bind, CSRF guard on POSTs — safe base for a future setup page</td>
+</tr>
+</tbody>
+</table>
+<p>What is missing on a fresh clone:</p>
+<ol>
+<li>No <code>.env</code> — nothing tells the user <em>which</em> variable they must set.</li>
+<li><code>git config core.hooksPath .githooks</code> is manual (README/AGENTS.md only).</li>
+<li>No check that Python ≥ 3.12 / deps installed before first run.</li>
+<li>No provider connectivity probe — a wrong key fails at first chat turn, not
+   at setup time.</li>
+<li><code>.env.example</code> ships <code>AGENT_WORKSPACE_ROOT=/path/to/agent/workspace</code>, which
+   is an invalid absolute path if copied verbatim; the README's "copy and set
+   one key" flow still leaves that line broken.</li>
+</ol>
+<hr />
+<h2 id="2-phases">2. Phases</h2>
+<h3 id="phase-1-setup-wizard-needed-1-day">Phase 1 — <code>--setup</code> wizard (needed, ~1 day)</h3>
+<p>New module <code>agent_core/setup_wizard.py</code>, wired as <code>--setup</code> in
+<code>build_arg_parser()</code> (<code>agent_core/session/cli.py</code>) and handled at the top of
+<code>main()</code>. Non-interactive flags for CI/scripting: <code>--setup --yes [--provider X]</code>.</p>
+<p>Steps (each idempotent, re-runnable):</p>
+<ol>
+<li><strong>Environment check</strong> — Python ≥ 3.12; package importable
+   (<code>pydantic</code>, <code>httpx</code>, <code>openai</code>); report missing extras with the exact
+   <code>pip install -e ".[dev]"</code> / extra command.</li>
+<li><strong><code>.env</code> creation</strong> — copy <code>.env.example</code> → <code>.env</code> only if absent; never
+   overwrite an existing one (offer <code>--force-env</code> for explicit reset). Fix the
+   shipped placeholder: on first copy, rewrite <code>AGENT_WORKSPACE_ROOT</code> to the
+   repo root (or comment it out) so a verbatim copy is valid.</li>
+<li><strong>Provider pick</strong> — menu: opencode-go key / OpenRouter key / LM Studio
+   local / llama.cpp. Keys read via <code>getpass</code>, written into <code>.env</code>. Detect an
+   existing key in env or opencode's auth store and skip re-entry.</li>
+<li><strong>Connectivity probe</strong> — one cheap <code>/models</code> (or minimal chat) call per
+   configured provider; print a pass/fail table. Failures are warnings, not
+   hard errors (failover chain may still cover).</li>
+<li><strong>Git hooks</strong> — run <code>git config core.hooksPath .githooks</code> when inside a git
+   checkout.</li>
+<li><strong>Smoke test</strong> — optional one-turn "ping" through the configured provider;
+   then print the next-step hint (<code>python agent.py</code>).</li>
+</ol>
+<p>Deliverables: module + <code>--setup</code> flag + tests in <code>tests/test_setup_wizard.py</code>
+(tmp_path repo fixture, monkeypatched probes, no network).</p>
+<h3 id="phase-2-first-run-ux-half-day">Phase 2 — first-run UX (~half day)</h3>
+<ul>
+<li>On REPL start with <strong>no <code>.env</code> and no provider reachable</strong>, print a 3-line
+  hint instead of failing deeper: "Run <code>python agent.py --setup</code>".</li>
+<li>Add a <code>doctor</code> REPL command (thin alias for the wizard's check step, read
+  only): environment + providers + hooks status.</li>
+<li>README: replace manual steps with "run <code>--setup</code>, or follow the manual list"
+  so both paths stay documented.</li>
+</ul>
+<h3 id="phase-3-browser-setup-page-via-serve-nice-to-have">Phase 3 — browser setup page via <code>--serve</code> (nice-to-have)</h3>
+<p>Only after phases 1–2 prove the wizard module. Design constraints from existing
+code:</p>
+<ul>
+<li>Serve <code>GET /setup</code> from <code>DashboardAPIHandler._do_get</code>; form posts to a new
+  <code>POST /api/setup/apply</code> added to <code>_CHAT_POST_PATHS</code>-style guarded paths
+  (localhost-only bind + CSRF guard already exist — reuse them).</li>
+<li>The endpoint calls the <strong>same</strong> <code>agent_core.setup_wizard</code> functions as the
+  CLI; no duplicated config logic.</li>
+<li>Secret fields are write-only: POST stores them, GET never returns them.</li>
+<li>Show a readiness checklist on <code>/setup</code>: env ✓/✗, provider probe results,
+  hooks installed?, last smoke test.</li>
+</ul>
+<h3 id="phase-4-github-side-polish-nice-to-have">Phase 4 — GitHub-side polish (nice-to-have)</h3>
+<ul>
+<li>CI job "fresh clone" smoke test: checkout → <code>pip install -e ".[dev]"</code> →
+  <code>python agent.py --setup --yes --provider lmstudio</code> with a stubbed probe,
+  proving the wizard works from a bare clone on both OSes.</li>
+<li>Add <code>make setup</code> / <code>scripts/setup.ps1</code> one-liners wrapping the wizard for
+  people who prefer scripts over flags.</li>
+</ul>
+<hr />
+<h2 id="3-priority-summary">3. Priority summary</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Type</th>
+<th>Effort</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>--setup</code> CLI wizard (env, provider, probe, hooks)</td>
+<td><strong>Needed</strong></td>
+<td>~1 day</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Fix <code>.env.example</code> workspace placeholder on copy</td>
+<td><strong>Needed</strong></td>
+<td>trivial</td>
+</tr>
+<tr>
+<td>3</td>
+<td>First-run hint + <code>doctor</code> command</td>
+<td>Needed</td>
+<td>half day</td>
+</tr>
+<tr>
+<td>4</td>
+<td>README quick-start points at <code>--setup</code></td>
+<td>Needed</td>
+<td>trivial</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>/setup</code> page on <code>--serve</code> reusing wizard module</td>
+<td>Nice-to-have</td>
+<td>~1 day</td>
+</tr>
+<tr>
+<td>6</td>
+<td>CI fresh-clone smoke job</td>
+<td>Nice-to-have</td>
+<td>half day</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Bottom line:</strong> no separate app. One new flag (<code>--setup</code>) plus a small
+wizard module covers the "fresh clone needs setup" problem for every machine;
+the existing <code>--serve</code> dashboard can later host an optional browser page over
+that same module, respecting its localhost-only and CSRF guarantees.</p>
+</main>
+</body>
+</html>

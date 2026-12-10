@@ -277,6 +277,37 @@ def test_dashboard_post_steering_rejects_cross_origin() -> None:
     assert status == 403
 
 
+def test_rejected_cross_origin_post_does_not_abort_the_connection() -> None:
+    """Regression (WinError 10053): the 403 must actually reach the client.
+
+    The CSRF guard answered while the request body was still unread.  On
+    Windows the teardown of a connection with bytes left in the receive buffer
+    is an ABORT, and it reached urllib before the response did
+    (``ConnectionAbortedError`` instead of a readable 403).  A body larger than
+    the socket buffer guarantees the bytes are genuinely in flight, so this is
+    the draining in ``_reject_post`` — not the small-body timing — that keeps
+    the rejection deliverable.
+    """
+
+    class FakeAgent:
+        def __init__(self) -> None:
+            self._queue = SteeringQueue()
+
+        def steering_queue(self) -> SteeringQueue:
+            return self._queue
+
+    agent = FakeAgent()
+    with _stubbed_chat_service(agent):
+        status, _payload = _post_steering(
+            _quiet_handler_class(),
+            {"text": "x" * 32_000},
+            origin="https://evil.example.com",
+        )
+    assert status == 403
+    # The guard rejects before any work: nothing was enqueued for the run.
+    assert agent._queue.pending() == 0
+
+
 def test_dashboard_post_steering_without_chat_is_a_clean_error() -> None:
     """A metrics-only dashboard has no live agent: answer JSON, never 500."""
 

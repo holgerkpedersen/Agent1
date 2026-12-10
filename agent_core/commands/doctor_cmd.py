@@ -37,6 +37,7 @@ class DoctorCommand(Command):
         from agent_core.setup_wizard import (
             StepResult,
             check_environment,
+            probe_provider,
             run_probe_step,
         )
 
@@ -63,7 +64,10 @@ class DoctorCommand(Command):
             self._print(StepResult("probe", True, "skipped (--no-probe)"))
         else:
             provider = os.environ.get("AGENT_LLM_PROVIDER") or None
-            self._print(run_probe_step(provider))
+            # Pass the probe explicitly: run_probe_step binds its default at
+            # import time, so a runtime patch of probe_provider would never
+            # reach it (and tests would silently probe the real network).
+            self._print(run_probe_step(provider, probe_fn=probe_provider))
 
         # install_git_hooks WRITES config — only report the current state here.
         hooks_ok = (root / ".git").exists() and _hooks_configured(root)

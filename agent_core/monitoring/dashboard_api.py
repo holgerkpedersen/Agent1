@@ -196,13 +196,31 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
             except ValueError:
                 ohost = ""
             if ohost not in ("localhost", "127.0.0.1", "::1"):
-                self.send_error(403, f"Cross-origin {label} calls are not allowed")
+                self._reject_post(403, f"Cross-origin {label} calls are not allowed")
                 return False
         host = (self.headers.get("Host") or "").split(":")[0].strip("[]")
         if host and host not in ("localhost", "127.0.0.1", "::1"):
-            self.send_error(403, "Host header is not loopback")
+            self._reject_post(403, "Host header is not loopback")
             return False
         return True
+
+    def _reject_post(self, status: int, message: str) -> None:
+        """Answer a rejected POST without leaving its body unread.
+
+        Answering while the request body is still in flight leaves unread
+        bytes on the socket, and on Windows the abort that follows can reach
+        the client BEFORE the error response does (WinError 10053 in urllib).
+        Drain (bounded) and close explicitly, exactly like the 413 path in
+        :meth:`_read_json_body`.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            length = -1
+        self.close_connection = True
+        if length > 0:
+            self._drain_request_body(length)
+        self.send_error(status, message)
 
     def _read_json_body(self) -> Optional[Dict[str, Any]]:
         """Parse the request body, or answer the client and return ``None``."""
