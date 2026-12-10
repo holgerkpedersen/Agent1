@@ -646,21 +646,68 @@ async function optionalGET(url) {
 //     bottom. An earlier version snapped to the bottom on every append, which
 //     yanked the transcript away while someone was reading back through it.
 
-//: True while the reader sits at the bottom of the transcript.
-let STICK = true;
+//: Scroll state, kept in ONE place so the guesses below cannot drift apart.
+//
+//  ``stuck`` is the reader's intent: true while they are parked at the bottom
+//  and want the transcript to keep following the newest line.  ``echoTop`` is
+//  the position we last scrolled to ourselves, so our own scroll can be told
+//  apart from a real one: setting ``scrollTop`` makes the browser fire a
+//  "scroll" event, and by the time that event runs a live turn may already be
+//  taller than what we set - so the handler read its own echo as "the reader
+//  scrolled away" and switched following OFF on the first append.
+//
+//  Recording the POSITION rather than a boolean matters: when our scroll is a
+//  no-op (already at the bottom) no echo fires at all, and a leftover "this
+//  next scroll is mine" flag would then swallow the reader's next real scroll.
+const STICK_STATE = {stuck: true, echoTop: null};
 
-function isNearBottom() {
+function isNearBottom(tolerance) {
   const box = $("messages");
   if (!box) return true;
-  return box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+  const slack = tolerance === undefined ? 24 : tolerance;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < slack;
 }
 
+//: Put the newest line on screen. ``force`` re-arms following first, so the
+//  jump-to-latest button and a fresh turn also recover a reader who had
+//  scrolled away.
 function scrollToLatest(force) {
   const box = $("messages");
   if (!box) return;
-  if (force) STICK = true;
-  if (STICK) box.scrollTop = box.scrollHeight;
-  showJumpButton(!STICK);
+  if (force) STICK_STATE.stuck = true;
+  if (STICK_STATE.stuck) {
+    box.scrollTop = box.scrollHeight;
+    STICK_STATE.echoTop = box.scrollTop;
+  }
+  showJumpButton(!STICK_STATE.stuck);
+}
+
+//: Follow the tail while ONE REGION of the newest turn grows in place.
+//
+//  This is the function the scroll bug was made of.  A live turn does not
+//  append messages, it grows them: the chain-of-thought ``<pre>`` is rewritten
+//  on every "thinking" event and the tool-call list gains a row per call -
+//  both inserted ABOVE the pending bubble, so ``scrollHeight`` climbs while
+//  ``scrollTop`` stays where it was and the newest line slides out of view at
+//  the bottom.  ``scrollToLatest()`` was only ever called from
+//  ``appendMessage()`` and the end of ``send()``, which is why the page sat
+//  still for the whole run and needed a manual scroll.
+//
+//  No height heuristic here on purpose: ``stuck`` is the reader's intent and
+//  it is authoritative, because a real wheel/trackpad/key scroll always fires
+//  a "scroll" event and clears it.  Measuring "did that growth push us past
+//  the threshold" would guess at intent a second time and get it wrong
+//  whenever one thinking event is taller than the viewport.
+function followTail() {
+  const box = $("messages");
+  if (!box) return;
+  if (!STICK_STATE.stuck) {
+    // The reader deliberately scrolled up: never yank them back, just tell
+    // them the turn is still arriving.
+    showJumpButton(true);
+    return;
+  }
+  scrollToLatest(false);
 }
 
 //: Offer "new messages below" instead of stealing the scroll position.
@@ -2209,12 +2256,19 @@ async function send() {
         // first "thinking" event of the turn.
         const pre = thinkingPre(turn);
         if (pre) pre.textContent = finalThinking;
+        // The block sits ABOVE the pending bubble, so every token pushed the
+        // newest line further down. Follow the tail or the reader loses the
+        // turn they are watching.
+        followTail();
       } else if (evt === "tool") {
         // One line per tool CALL, as it happens. Without this the page showed
         // the round's thinking and then nothing while the tools ran, so a turn
         // with eight calls read as one silent minute in the session (the calls
         // were only visible in the --serve console log).
         applyToolEvent(turn, data);
+        // Every call adds a row ABOVE the pending bubble, which is the other
+        // way this turn grows in place - so it follows the tail as well.
+        followTail();
       } else if (evt === "answer") {
         finalAnswer = data;
       } else if (evt === "tokens") {
@@ -2317,8 +2371,9 @@ async function reset() {
   // A cleared transcript has no "below", and any in-flight turn belongs to the
   // conversation that just went away.
   abortTurn();
-  STICK = true;
-  showJumpButton(false);
+  // A fresh conversation starts at its own top; re-arm following so the first
+  // reply is shown as it arrives.
+  scrollToLatest(true);
   $("chatInput").focus();
 }
 
@@ -2360,10 +2415,29 @@ if (thinkingBtn) {
   });
 }
 // Follow the transcript only while the reader is already at the bottom.
-$("messages").addEventListener("scroll", () => {
-  STICK = isNearBottom();
-  showJumpButton(!STICK);
-}, {passive: true});
+//
+// The guard is the second half of the scroll bug: `scrollToLatest()` sets
+// `scrollTop`, the browser then fires "scroll" for that change, and by the
+// time this handler runs the turn may already be taller than what we set. The
+// handler read that as the reader scrolling away and switched following OFF -
+// so following died on the very first append.
+//
+// A scroll that lands EXACTLY where we put it is our own echo, not an intent,
+// so it leaves `stuck` alone. It is consumed as soon as the position differs,
+// which also disposes of a flag left over from a scroll that never moved the
+// box (nothing echoed, so nothing to ignore).
+function onTranscriptScroll() {
+  const box = $("messages");
+  if (!box) return;
+  if (STICK_STATE.echoTop !== null && box.scrollTop === STICK_STATE.echoTop) {
+    STICK_STATE.echoTop = null;
+    return;
+  }
+  STICK_STATE.echoTop = null;
+  STICK_STATE.stuck = isNearBottom();
+  showJumpButton(!STICK_STATE.stuck);
+}
+$("messages").addEventListener("scroll", onTranscriptScroll, {passive: true});
 
 /* ---- shortcuts overlay ------------------------------------------------- */
 function showShortcuts(show) {

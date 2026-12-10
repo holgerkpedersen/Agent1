@@ -81,6 +81,11 @@ function appendMessage() {
 }
 function setBusy(state) { out.busy.push(state); }
 function scrollToLatest() {}
+// The live stream follows the transcript tail on every thinking/tool event
+// (see test_chat_scroll_follow). send() is what calls it, so the harness
+// needs it to exist - and counting the calls is how the follow coverage is
+// pinned from here too.
+function followTail() { out.follows = (out.follows || 0) + 1; }
 function setNetNotice(text) { out.notice = text; }
 function setModelBadge(name) { out.badge = name; }
 function renderRich(node, markdown) { out.rendered = markdown; }
@@ -186,6 +191,10 @@ def test_the_turn_completes_without_waiting_for_eof(tmp_path) -> None:
     # And the transport-failure notice is cleared, not raised: a completed turn
     # calls setNetNotice(""), so the assertion is "falsy", not "untouched".
     assert not out["notice"], out
+    # The page followed the tail while the turn grew: two tool frames in this
+    # stream, so send() must have asked to scroll twice (the thinking branch is
+    # covered by test_chat_scroll_follow).
+    assert out.get("follows") == 2, out
 
 
 @requires_node
