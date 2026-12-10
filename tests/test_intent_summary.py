@@ -328,3 +328,62 @@ class TestDisplayUsesTheIntent:
 def test_display_mode_enum_still_exposes_the_three_transcripts():
     """Guard: the printers above are wired to these modes."""
     assert DisplayMode.NORMAL and DisplayMode.INTENT and DisplayMode.QUIET
+
+
+class TestEveryCallIsVisibleInTheSession:
+    """Each individual call must show up in the SESSION, not only in --serve.
+
+    A parallel batch used to print one round announcement plus one event per
+    call that only reached the ``--serve`` consumer (``_emit_tool``); inside
+    the interactive transcript the user saw the plan once and a merged set of
+    evidence rows, so the individual calls were invisible.  These tests drive
+    the REAL runner and require one line per call in what the SESSION prints.
+    """
+
+    @staticmethod
+    def _two_calls():
+        return [
+            {
+                "id": "call_a",
+                "type": "function",
+                "function": {
+                    "name": "read",
+                    "arguments": json.dumps({"path": "alpha.py"}),
+                },
+            },
+            {
+                "id": "call_b",
+                "type": "function",
+                "function": {
+                    "name": "read",
+                    "arguments": json.dumps({"path": "beta.py"}),
+                },
+            },
+        ]
+
+    @staticmethod
+    async def _execute(name, args):
+        return f"contents of {args.get('path')}"
+
+    def test_normal_prints_one_evidence_row_per_call(self, capsys):
+        _run_loop(
+            [self._two_calls(), "both files read"],
+            self._execute,
+            display_mode="normal",
+        )
+        out = capsys.readouterr().out
+        # Each call's own result is on screen — not just the round plan.
+        assert "alpha.py" in out, "call A was invisible in the session"
+        assert "beta.py" in out, "call B was invisible in the session"
+
+    def test_intent_prints_one_result_line_per_call(self, capsys):
+        _run_loop(
+            [self._two_calls(), "both files read"],
+            self._execute,
+            display_mode="intent",
+        )
+        out = capsys.readouterr().out
+        assert out.count("[result]") >= 2, (
+            "INTENT collapsed a 2-call batch into fewer result lines"
+        )
+        assert "alpha.py" in out and "beta.py" in out

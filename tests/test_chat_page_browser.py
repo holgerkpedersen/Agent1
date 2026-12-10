@@ -247,7 +247,6 @@ def test_ctrl_slash_toggles_the_dialog(chat_page) -> None:
         "Ctrl+/ must open the shortcuts dialog"
     )
     chat_page.keyboard.press("Escape")  # close it again before the next shortcut
-    chat_page.click("#chatInput")
     chat_page.keyboard.press("Control+KeyK")
     assert chat_page.evaluate("document.activeElement.id") == "chatInput", (
         "Ctrl+K must focus the composer"

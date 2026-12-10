@@ -300,6 +300,28 @@ def _read_bytes_or_none(path: Path) -> bytes | None:
 
 
 @pytest.fixture(autouse=True)
+def _clear_flow_stop_between_tests() -> None:
+    """Clear the process-global flow-stop flag around every test.
+
+    ``agent_core.commands.base`` keeps "the user asked to stop this run" in a
+    module global (``_FLOW_STOP``) that lives for the whole session: it is only
+    reset by ``clear_stop()``, which the REPL calls before each new command.
+    Tests that raise ``KeyboardInterrupt`` out of ``input()``
+    (``test_flow_control``, ``test_patch_application``) therefore left the flag
+    True for every LATER test in the suite.  Tests that assert a flow actually
+    *records* something then returned early at their ``stop_requested()``
+    check — ``_extract_decisions_if_any`` never wrote ``.decisions.json`` and
+    ``WriteCommand`` never applied the hunk.  Both passed in isolation and
+    failed only in a full-suite run.
+    """
+    from agent_core.commands.base import clear_stop
+
+    clear_stop()
+    yield
+    clear_stop()
+
+
+@pytest.fixture(autouse=True)
 def _restore_repo_model_state() -> None:
     """Restore the live model.json/.env if a test changed them.
 

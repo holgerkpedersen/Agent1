@@ -11,6 +11,7 @@ working.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shlex
 import subprocess
@@ -70,6 +71,26 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from agent import Agent
 
 logger = logging.getLogger(__name__)
+
+
+def _escape_hint_enabled() -> bool:
+    """True when Escape-to-stop can work: a real terminal is attached.
+
+    A piped/redirected stdin (``--serve``-style runs, CI, tests) has no
+    keyboard to poll, so the monitor is bypassed and the turn is awaited
+    exactly as before.  ``AGENT_REPL_ESCAPE=0`` disables the feature too.
+    """
+    if os.environ.get("AGENT_REPL_ESCAPE", "").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return False
+    try:
+        return bool(sys.stdin.isatty())
+    except Exception:
+        return False
 
 
 def _first_run_hint() -> None:
@@ -460,6 +481,12 @@ async def run_interactive() -> None:
         print(green(status) if models else yellow(status))
     except Exception:
         print(yellow("LM Studio: offline"))
+    if _escape_hint_enabled():
+        # Escape stops one turn (the dashboard page's rule); Ctrl+C stops the
+        # whole loop.  Only shown when a keyboard can actually be polled.
+        from agent_core.repl_escape import hint_line as _escape_hint_line
+
+        print(_escape_hint_line())
     print(blue("=" * 50))
     registry = _build_registry()
     for name in sorted(registry.names()):
@@ -542,7 +569,15 @@ async def run_interactive() -> None:
                 record_command_metrics(command, elapsed)
                 continue
             else:
-                await agent.chat_nlp(user_input)
+                # A bare Escape stops THIS turn only (the dashboard page has
+                # the same rule when nothing is open); the session stays live.
+                # Ctrl+C keeps its old meaning: stop the whole loop.
+                from agent_core.repl_escape import run_with_escape
+
+                await run_with_escape(
+                    agent.chat_nlp(user_input),
+                    listen=_escape_hint_enabled(),
+                )
         except KeyboardInterrupt:
             print(
                 yellow(
