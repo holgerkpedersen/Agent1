@@ -235,6 +235,32 @@ is being extended to audit its own file effects (self-improvement).
   per-round thinking note and a closing answer that cites its evidence.
   Non-ASCII glyphs need `agent_core.bootstrap`'s UTF-8 stdout reconfigure (a bare
   `ToolLoopRunner` in a cp1252 pipe cannot encode the check marks).
+  **Intent/action mismatch guard (Flint-v1.1 loop, 2026-12-10):** a small model
+  can announce "I'll write the test file now" for six straight rounds while every
+  emitted call is a read-only `run` command — and EVERY other guard misses it
+  (each command differs, so the exact-duplicate guard never fires; each new
+  command counts as discovery, so the progress guard never fires; results differ,
+  so the same-result streak never fires). `_announced_mutation(prev_text)` parses
+  the narration's first-person commitment whose FIRST verb is mutating
+  ("I'll write/create/add/edit/implement/patch"; "I'll read X to add Y" is prep,
+  not a match); when `_INTENT_MISMATCH_LIMIT` (2) consecutive rounds announce a
+  mutation but the batch has no `MUTATING_TOOLS` call, a deferred directive note
+  (`GUARD_INTENT_MISMATCH`) reflects the model's OWN announced target back
+  ("emit the write tool call NOW"), remembering the last concrete filename across
+  the streak so a later generic "the file" still names it. Resets on a mutating
+  call or when the narration stops announcing; re-fires only if drift continues.
+  Like every guard note it is ephemeral (stripped from the returned history at run
+  end) — it steers the MODEL mid-run, verified via the trace sink / next LLM call,
+  not the persisted messages. **Failure-aware duplicate note:** a repeated call
+  whose OWN last result was a failure (`call_key == prev_call_key` and
+  `_result_reports_failure(prev_result)`) no longer gets the generic "the result is
+  identical / already done" wording — replaying a cached traceback gave the model
+  zero new information (same context → same prediction → same call → third-strike
+  halt). It now names the FAILURE and directs a CORRECTED call; the INTENT display
+  says "already failed — not re-run" instead of "already done". The generic note
+  block stays byte-identical so the `stuck-repeat-tool-hints` repair's apply/revert
+  regex and its 28-space roundtrip test still match. Tests:
+  `tests/test_tool_loop_nlp.py::TestIntentMismatchGuard` (8).
 - `agent_core/llm/lemonade_provider.py` — first-class AMD Lemonade (NPU)
   provider. Lemonade is AMD's OpenAI-compatible local server that runs LLMs on
   the Ryzen AI XDNA NPU (FastFlowLM / Ryzen AI LLM) or the iGPU; the agent talks

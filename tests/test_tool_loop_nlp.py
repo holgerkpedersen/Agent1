@@ -3270,3 +3270,256 @@ class TestReasoningSummaryDisplay:
 
         assert calls == []
         assert "Plain narration." in capsys.readouterr().out
+
+
+class TestIntentMismatchGuard:
+    """Flint-v1.1 loop (2026-12-10): the narration announced "I'll write the
+    test file now" for six consecutive rounds while every emitted call was a
+    read-only run command.  Each command DIFFERED, so the exact-duplicate guard
+    never fired; each new command counted as discovery, so the progress guard
+    never fired; the results differed, so the same-result streak never fired.
+    The loop only halted when an identical FAILED call was re-issued (third
+    strike).  The mismatch guard steers at round TWO with the model's own
+    announced target instead, and a replayed FAILURE is named as a failure
+    rather than "already done — result reused".
+    """
+
+    class _Sink:
+        def __init__(self):
+            self.events = []
+
+        def emit(self, record):
+            self.events.append(record)
+
+    def _run(self, script, execute=None):
+        fake = _ScriptedLLM(script)
+        executed = []
+        sink = self._Sink()
+
+        async def execute_tool(name, args):
+            executed.append((name, args))
+            if execute is not None:
+                return execute(name, args)
+            return f"result-of-{name}"
+
+        runner = ToolLoopRunner(max_iterations=8, trace=sink)
+        final_text, messages = _loop_runner_sync(runner, fake, execute_tool)
+        return final_text, messages, executed, fake, sink
+
+    def _guard_fires(self, sink):
+        from agent_core.llm.tool_loop import GUARD_INTENT_MISMATCH, KIND_GUARD_TRIGGERED
+
+        return [
+            e
+            for e in sink.events
+            if e.get("kind") == KIND_GUARD_TRIGGERED
+            and e.get("guard") == GUARD_INTENT_MISMATCH
+        ]
+
+    def _note_seen_by_model(self, fake):
+        """The steering note is ephemeral (stripped from the returned history at
+        run end, like every guard note).  What matters is that the MODEL saw it
+        in the round after the drift — so scan the messages passed to the LLM."""
+        marker = "your words and your actions disagree"
+        for messages, _tools in fake.calls:
+            for m in messages:
+                if m.get("role") == "user" and marker in str(m.get("content")):
+                    return str(m.get("content"))
+        return None
+
+    def test_announced_write_but_read_calls_steers_to_write(self):
+        final_text, _messages, _executed, fake, sink = self._run(
+            [
+                (
+                    "run",
+                    {"command": "git show HEAD:a.py"},
+                    "I'll write the test file tests/test_x.py now.",
+                ),
+                (
+                    "run",
+                    {"command": "git show HEAD:b.py"},
+                    "I'll write the test file now.",
+                ),
+                (
+                    "write",
+                    {"path": "tests/test_x.py", "content": "# test"},
+                    "Writing it.",
+                ),
+                "Done.",
+            ]
+        )
+        assert final_text == "Done."
+        fires = self._guard_fires(sink)
+        assert len(fires) == 1
+        # The directive reflects the model's OWN announced target back.
+        note = self._note_seen_by_model(fake)
+        assert note is not None
+        assert "tests/test_x.py" in note
+        assert "write" in note
+        assert "tests/test_x.py" in fires[0]["note"]
+
+    def test_single_prep_round_does_not_fire(self):
+        # "I'll write X after checking Y" — one legitimate read round, then write.
+        final_text, _messages, _executed, fake, sink = self._run(
+            [
+                (
+                    "run",
+                    {"command": "git show HEAD:a.py"},
+                    "I'll write tests/test_x.py after checking a.py.",
+                ),
+                (
+                    "write",
+                    {"path": "tests/test_x.py", "content": "# test"},
+                    "Writing it.",
+                ),
+                "Done.",
+            ]
+        )
+        assert final_text == "Done."
+        assert self._guard_fires(sink) == []
+        assert self._note_seen_by_model(fake) is None
+
+    def test_read_announcement_never_fires(self):
+        # "I'll read the section to add a test" — first verb is read, not write.
+        final_text, _messages, _executed, fake, sink = self._run(
+            [
+                (
+                    "run",
+                    {"command": "git show HEAD:a.py"},
+                    "I'll read the section to add a test later.",
+                ),
+                (
+                    "run",
+                    {"command": "git show HEAD:b.py"},
+                    "I'll read the section to add a test later.",
+                ),
+                "Done.",
+            ]
+        )
+        assert final_text == "Done."
+        assert self._guard_fires(sink) == []
+        assert self._note_seen_by_model(fake) is None
+
+    def test_correction_resets_the_streak(self):
+        final_text, _messages, _executed, fake, sink = self._run(
+            [
+                (
+                    "run",
+                    {"command": "git show HEAD:a.py"},
+                    "I'll write tests/test_x.py now.",
+                ),
+                (
+                    "run",
+                    {"command": "git show HEAD:b.py"},
+                    "I'll write tests/test_x.py now.",
+                ),
+                (
+                    "write",
+                    {"path": "tests/test_x.py", "content": "# test"},
+                    "Writing it.",
+                ),
+                (
+                    "run",
+                    {"command": "git show HEAD:c.py"},
+                    "I'll write tests/test_x.py now.",
+                ),
+                "Done.",
+            ]
+        )
+        assert final_text == "Done."
+        # Fired once at round 2; the write reset the streak, so the single
+        # drift round after it does not re-fire.
+        assert len(self._guard_fires(sink)) == 1
+        assert self._note_seen_by_model(fake) is not None
+
+    def test_note_refires_if_drift_continues(self):
+        script = [
+            (
+                "run",
+                {"command": f"git show HEAD:{c}.py"},
+                "I'll write tests/test_x.py now.",
+            )
+            for c in "abcd"
+        ] + ["Done."]
+        final_text, _messages, _executed, fake, sink = self._run(script)
+        assert final_text == "Done."
+        # Fires at round 2 and again at round 4 (reset after each steer).
+        assert len(self._guard_fires(sink)) == 2
+        assert self._note_seen_by_model(fake) is not None
+
+    def test_duplicate_failed_call_note_directs_fix(self):
+        err = (
+            "Traceback (most recent call last):\n"
+            "AttributeError: 'CompletedProcess' object has no attribute 'find'\n"
+            "[EXIT CODE: 1]"
+        )
+        cmd = "python broken_script.py"
+        final_text, messages, executed, _fake, _sink = self._run(
+            [
+                ("run", {"command": cmd}, "Checking."),
+                ("run", {"command": cmd}, "Checking again."),
+                "Final answer.",
+            ],
+            execute=lambda name, args: err,
+        )
+        assert final_text == "Final answer."
+        tool_notes = [
+            str(m.get("content")) for m in messages if m.get("role") == "tool"
+        ]
+        assert len(tool_notes) == 2
+        # Pinned prefix preserved; failure named; corrected call directed.
+        assert "NOTE: This exact call has now been executed" in tool_notes[1]
+        assert "FAILED" in tool_notes[1]
+        assert "CORRECTED" in tool_notes[1]
+        # The identical failed call was NOT re-executed.
+        assert len(executed) == 1
+
+    def test_successful_duplicate_keeps_generic_note(self):
+        final_text, messages, executed, _fake, _sink = self._run(
+            [
+                ("search", {"query": "alpha"}, "Searching."),
+                ("search", {"query": "alpha"}, "Searching again."),
+                "Done.",
+            ],
+            execute=lambda name, args: "search results: alpha",
+        )
+        assert final_text == "Done."
+        tool_notes = [
+            str(m.get("content")) for m in messages if m.get("role") == "tool"
+        ]
+        assert len(tool_notes) == 2
+        assert "NOTE: This exact call has now been executed" in tool_notes[1]
+        assert "the result is identical" in tool_notes[1]
+        assert "Alternatives:" in tool_notes[1]
+        assert "FAILED" not in tool_notes[1]
+        assert len(executed) == 1
+
+    def test_announced_mutation_helper(self):
+        from agent_core.llm.tool_loop import _announced_mutation
+
+        assert _announced_mutation(
+            "I'll write the test file tests/test_x.py now."
+        ) == ("write", "tests/test_x.py")
+        assert _announced_mutation(
+            "I'll add a regression test in `tests/test_y.py`."
+        ) == ("write", "tests/test_y.py")
+        assert _announced_mutation("Let me edit agent.py to fix this.") == (
+            "edit",
+            "agent.py",
+        )
+        assert _announced_mutation("Now I'll create the module.") == (
+            "write",
+            "the file",
+        )
+        assert _announced_mutation("I\u2019ll write tests/test_z.py.") == (
+            "write",
+            "tests/test_z.py",
+        )
+        assert _announced_mutation("I'll write the file now.") == (
+            "write",
+            "the file",
+        )
+        # Read-only narration: the first verb is read/check, not a mutation.
+        assert _announced_mutation("I'll read the section to add a test.") is None
+        assert _announced_mutation("I'll check the existing tests.") is None
+        assert _announced_mutation("") is None

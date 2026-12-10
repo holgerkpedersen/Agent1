@@ -283,6 +283,67 @@ _TOOL_CONSECUTIVE_FAILURE_NOTE = (
 )
 
 
+#: Intent/action mismatch guard (Flint-v1.1 loop, 2026-12-10): the model's
+#: narration committed to a mutating action ("I'll write the test file now")
+#: but every emitted call was a read-only ``run`` command — six rounds of
+#: announce-write / emit-read.  Every other guard missed it: each command was
+#: DIFFERENT (exact-duplicate guard), each new command counted as discovery
+#: (progress guard), and the results differed (same-result streak).  The loop
+#: only stopped when an identical FAILED call was re-issued and the duplicate
+#: guard hit its third strike.  This guard compares the narration against the
+#: batch's actual tools and, after _INTENT_MISMATCH_LIMIT consecutive mismatch
+#: rounds, reflects the model's OWN announced target back as a directive:
+#: emit the write/edit call NOW instead of researching further.
+_INTENT_MISMATCH_LIMIT = 2
+_INTENT_MISMATCH_NOTE = (
+    "STOP — your words and your actions disagree. Your last {count} messages "
+    "said you would {action} {target}, but you called {tools} instead. "
+    "More reading cannot produce the file. Emit the {action} tool call NOW "
+    "with the full content, composed from what you already know. If you "
+    "already created it another way, verify it and report. If ONE specific "
+    "fact is truly missing, name it and call ONE tool for it — then {action}."
+)
+
+#: First-person commitment whose FIRST verb is mutating ("I'll write ...",
+#: "Let me create ...").  "I'll read X to add Y" is legitimate prep — the
+#: verb must directly follow the commitment, so it does not match.  Both
+#: straight and typographic apostrophes are accepted.
+_ANNOUNCE_RE = re.compile(
+    r"\b(?:i(?:['’]ll| will|['’]m going to| am going to)|let me|now i(?:['’]ll| will))"
+    r"\s+(?:now\s+|directly\s+|just\s+)*"
+    r"(write|create|add|edit|implement|patch)\b",
+    re.IGNORECASE,
+)
+_ANNOUNCE_VERB_TOOL = {
+    "write": "write",
+    "create": "write",
+    "add": "write",
+    "implement": "write",
+    "edit": "edit",
+    "patch": "edit",
+}
+#: First path-like token in the narration — the announced target, quoted back
+#: so the directive is concrete ("write tests/test_x.py"), not generic.
+_ANNOUNCE_TARGET_RE = re.compile(
+    r"[\w./\\-]+\.(?:py|md|json|html|txt|toml|yaml|yml|cfg|ini|ts|js|sh)\b"
+)
+
+
+def _announced_mutation(text: str) -> tuple[str, str] | None:
+    """(tool, target) when the narration commits to a mutating action.
+
+    Returns None for read-only narration ("I'll check / read / look ...").
+    The target is the first filename mentioned, or "the file" when absent.
+    """
+    m = _ANNOUNCE_RE.search(text or "")
+    if m is None:
+        return None
+    action = _ANNOUNCE_VERB_TOOL[m.group(1).lower()]
+    t = _ANNOUNCE_TARGET_RE.search(text)
+    target = t.group(0).strip("`") if t else "the file"
+    return action, target
+
+
 #: Console display cap for [result] lines. The model ALWAYS receives the full
 #: result; this only bounds what the human observer sees in the REPL (was 200,
 #: which made read/search output look cut off).
@@ -337,6 +398,10 @@ _PATH_SENSITIVE_TOOLS = frozenset({"read", "edit", "write"})
 #: Trace guard label for the path-existence recovery (decision #035). Defined here
 #: because harnessfix.tracing does not expose a dedicated enum value.
 GUARD_PATH_MISS = "path_miss"
+
+#: Trace guard label for the intent/action mismatch steer (Flint-v1.1 loop,
+#: 2026-12-10): narration announces a write/edit while the batch only reads.
+GUARD_INTENT_MISMATCH = "intent_mismatch"
 
 #: Trace guard label for in-run context compaction (decision #B-5-compact):
 #: the loop drops the oldest closed tool-exchange prefix once the live message
@@ -1308,6 +1373,15 @@ class ToolLoopRunner:
         #: alone — the Kanban model researched between refused attempts.
         _run_streak_result: str | None = None
         _run_streak_count: int = 0
+        #: Consecutive rounds whose narration announced a mutation but whose
+        #: batch contained no mutating call (see _INTENT_MISMATCH_NOTE).  One
+        #: prep round is legitimate; the limit is the Flint drift loop.
+        _intent_mismatch_count = 0
+        #: Last concrete filename announced during the drift streak.  The model
+        #: often names the target early then drops it ("I'll write the file
+        #: now"), so the directive quotes the remembered name, not the generic
+        #: fallback — exactly the Flint transcript shape.
+        _intent_mismatch_target: str | None = None
         #: Steering notes that must be appended AFTER a batch's tool results —
         #: inserting them mid-batch would split an assistant tool_calls message
         #: from its tool results (strict gateways reject that with HTTP 400
@@ -1496,6 +1570,65 @@ class ToolLoopRunner:
             #: The model's own narration preceding these tool calls — used as the
             #: human-readable reason in CLEAN mode so bare calls are explained.
             prev_text = str(last_msg.get("content") or "")
+
+            #: Intent/action mismatch (Flint-v1.1 loop): the narration commits
+            #: to writing/editing but the batch only reads.  One prep round is
+            #: legitimate ("I'll write X after checking Y"); _INTENT_MISMATCH_LIMIT
+            #: consecutive rounds is drift — steer with the model's OWN
+            #: announced target instead of waiting for the duplicate guard's
+            #: third strike (which never fires while each read command differs).
+            _announced = _announced_mutation(prev_text)
+            if _announced is not None and not any(
+                str(tc.get("function", {}).get("name", "")) in MUTATING_TOOLS
+                for tc in tool_calls
+            ):
+                _intent_mismatch_count += 1
+                if _announced[1] != "the file":
+                    _intent_mismatch_target = _announced[1]
+            else:
+                _intent_mismatch_count = 0
+                _intent_mismatch_target = None
+            if (
+                _announced is not None
+                and _intent_mismatch_count >= _INTENT_MISMATCH_LIMIT
+            ):
+                _called = ", ".join(
+                    sorted(
+                        {
+                            str(tc.get("function", {}).get("name", "")) or "?"
+                            for tc in tool_calls
+                        }
+                    )
+                )
+                #: Quote the concrete target announced earlier in the streak
+                #: when the current round dropped it ("I'll write the file now").
+                _target = (
+                    _announced[1]
+                    if _announced[1] != "the file"
+                    else (_intent_mismatch_target or "the file")
+                )
+                _mismatch_note = _INTENT_MISMATCH_NOTE.format(
+                    count=_intent_mismatch_count,
+                    action=_announced[0],
+                    target=_target,
+                    tools=_called,
+                )
+                # Queue, don't append: a user message inserted HERE would land
+                # between the assistant tool_calls message and its results
+                # (strict gateways reject that with HTTP 400).
+                deferred_notes.append(_mismatch_note)
+                injected_notes.append(_mismatch_note)
+                # Reset so the note re-fires only if the drift CONTINUES after
+                # steering — a corrected round starts a fresh streak.
+                _intent_mismatch_count = 0
+                _intent_mismatch_target = None
+                self._emit(
+                    KIND_GUARD_TRIGGERED,
+                    LAYER_LIFECYCLE,
+                    guard=GUARD_INTENT_MISMATCH,
+                    iteration=iteration,
+                    note=_mismatch_note,
+                )
 
             #: NORMAL mode: one evidence line per executed result, collected here
             #: and printed AFTER the batch so the round reads thought -> actions
@@ -1901,6 +2034,12 @@ class ToolLoopRunner:
                         total_runs,
                         seen_calls.get(call_key, 1) if seen_calls is not None else 1,
                     )
+                    #: True when THIS call's own last result was a failure —
+                    #: only the consecutive case (call_key == prev_call_key)
+                    #: guarantees prev_result belongs to this call.  A replayed
+                    #: FAILURE is not "already done": the note must direct a
+                    #: corrected call, not imply the result still holds.
+                    _dup_failed = False
                     # If the repeated call's prior result was a missing path and
                     # this tool can follow up with a listing, recover before
                     # declaring stuck — an invented-path retry gets un-stuck
@@ -1953,6 +2092,28 @@ class ToolLoopRunner:
                             "identical. "
                             + _REPEAT_HINTS.get(tool_name, _REPEAT_HINT_DEFAULT)
                         )
+                        # Flint-v1.1 loop: when THIS call's own last result was a
+                        # FAILURE, "the result is identical" is wrong — replaying a
+                        # cached traceback gave the model zero new information (same
+                        # context, same prediction, same call, third-strike halt).
+                        # Override with a note naming the failure and directing a
+                        # CORRECTED call.  The generic block above stays byte-identical
+                        # so the stuck-repeat repair's apply/revert regex and its
+                        # roundtrip test (28-space wrapped spelling) still match.
+                        if call_key == prev_call_key and _result_reports_failure(
+                            prev_result
+                        ):
+                            _dup_failed = True
+                            result_str = (
+                                "NOTE: This exact call has now been executed "
+                                f"{total_runs} time(s) and FAILED last time. "
+                                "It is not re-executed — re-running it UNCHANGED "
+                                "cannot succeed. "
+                                f"The error was: {prev_result[:200]} "
+                                "Fix the cause the error names and issue a CORRECTED "
+                                "call (different arguments), or take a different "
+                                "action / give your final answer now."
+                            )
                     _dup_streak[call_key] = True
                     self._emit(
                         KIND_TOOL_CALL,
@@ -1977,12 +2138,16 @@ class ToolLoopRunner:
                         # words only — no tool name, no argument dump.  The
                         # intent block already stated the action; here we say
                         # what happened to it (skipped) and show the evidence.
-                        print(
-                            f"  {yellow('[result]')} "
-                            + gray(
-                                "this step was already done — result reused, not re-run"
-                            )
+                        # A FAILED step is not "already done" — say so, or the
+                        # user reads a cached failure as a completed check.
+                        _dup_line = (
+                            "this step already failed — not re-run; fix the "
+                            "cause instead of repeating"
+                            if _dup_failed
+                            else "this step was already done — result reused, "
+                            "not re-run"
                         )
+                        print(f"  {yellow('[result]')} " + gray(_dup_line))
                     elif self.display_mode == DisplayMode.CLEAN:
                         # CLEAN: plain-language reason line, then the evidence.
                         # No tool-name echo (the dump is a VERBOSE affordance).
