@@ -139,6 +139,8 @@ class KGCommand(Command):
             return self._diagram(rest, agent)
         if verb == "remove":
             return self._remove(agent, rest)
+        if verb == "reload":
+            return self._reload(agent)
         self.error(f"unknown kg subcommand: {verb}")
         self._usage()
         return True
@@ -205,6 +207,14 @@ class KGCommand(Command):
             print(render(graph))
         return True
 
+    def _reload(self, agent: "Agent") -> bool:
+        """Pull the on-disk knowledge graph into this live session."""
+        from agent_core.memory.persistence import reload_kg
+
+        count = reload_kg(agent)
+        self.success(f"  [kg] reloaded {count} entries from agent_memory.json")
+        return True
+
     def _remove(self, agent: "Agent", rest: list[str]) -> bool:
         if len(rest) < 2:
             self._usage()
@@ -236,3 +246,4 @@ class KGCommand(Command):
         print("  Usage: kg add <fact|file|tag|symbol> <key> [value...]")
         print("         kg show [section [key]]  |  kg remove <section> <key>")
         print("         kg diagram [section]     (UTF-8 tree view of the graph)")
+        print("         kg reload                (re-read graph from memory file)")

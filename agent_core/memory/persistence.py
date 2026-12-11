@@ -227,6 +227,25 @@ def _load_memory(agent: "Agent") -> None:
             agent._goal_from_restore = True
 
 
+def reload_kg(agent: "Agent") -> int:
+    """Re-read only the ``knowledge_graph`` key from disk into this session.
+
+    Used by ``kg reload`` so an out-of-band write (``scripts/seed_kg.py``)
+    becomes visible to a live REPL without a session switch.  Other memory
+    state (history, files read, working memory) is left untouched.  The load
+    baseline is reset, so later merges treat the reloaded entries as seen.
+
+    Returns the number of entries now held in the session's graph.
+    """
+    data = _read_json_quarantining(current_paths().agent_memory_path, "agent memory")
+    kg = data.get("knowledge_graph") if isinstance(data, dict) else None
+    if not isinstance(kg, dict):
+        kg = {}
+    agent._knowledge_graph = kg
+    agent._kg_load_baseline = copy.deepcopy(kg)
+    return sum(len(v) for v in kg.values() if isinstance(v, dict))
+
+
 def _as_entries(section: Any) -> dict[str, Any]:
     """A graph section as a plain ``{key: entry}`` mapping (never ``None``)."""
     return section if isinstance(section, dict) else {}

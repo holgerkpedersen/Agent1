@@ -7976,5 +7976,25 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "384",
+    "date": "2026-12-11T12:46:20+00:00",
+    "title": "Change tests/test_kg_reload.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_kg_reload.py (2383 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_kg_reload.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_kg_reload.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
