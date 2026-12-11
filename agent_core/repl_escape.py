@@ -14,9 +14,14 @@ its old behaviour (handled by the caller).
 
 Platform notes
 --------------
-* Windows: ``msvcrt.kbhit``/``getwch`` peek without blocking.  Keys that are
-  NOT Escape are pushed straight back into the console input buffer with
-  ``msvcrt.ungetch``, so type-ahead is never swallowed.
+* Windows: the console input buffer is inspected as INPUT_RECORDs with
+  ``PeekConsoleInputW``, which does NOT consume anything — so type-ahead keeps
+  sitting there for the next ``input()``.  Only a real Escape press is taken
+  out (and the surrounding records written back).
+  ``msvcrt.getwch``/``ungetch`` are deliberately NOT used: ``ungetch`` takes
+  one *byte*, feeds the CRT's narrow ``getch`` buffer, and leaves ``kbhit()``
+  reporting a byte that ``getwch`` then blocks on forever (a hung poller).
+  Measured on this platform, both failure modes are real.
 * POSIX: ``select`` on stdin; a lone ``\\x1b`` is an Escape, while an escape
   *sequence* (arrow keys and friends) arrives with following bytes and is
   buffered for the next prompt instead of stopping the turn.
@@ -40,6 +45,9 @@ POLL_INTERVAL_SEC = 0.02
 #: POSIX only: how long to wait for further bytes before calling a lone ESC
 #: a real Escape press rather than the start of an arrow-key sequence.
 _SEQUENCE_GRACE_SEC = 0.05
+
+#: Virtual-key code of the Escape key in a Windows console key event.
+ESCAPE_VK = 0x1B
 
 ESCAPE_STOP_MESSAGE = (
     "  Stopped by user (Escape) — the current turn was aborted, "
@@ -73,50 +81,172 @@ class _NullKeys:
         return ""
 
 
-class WindowsKeys:
-    """Escape detection on Windows through ``msvcrt`` (non-blocking peek).
+class _WinConsoleRecords:
+    """The real Windows console input buffer, read as ``INPUT_RECORD``s.
 
-    ``module`` is injectable so tests can supply a stub without a console.
+    ``PeekConsoleInputW`` is NON-DESTRUCTIVE, which is exactly what escape
+    detection needs: the poller can look at the queue without stealing the
+    user's type-ahead, and only a real Escape press is taken out.
+
+    ``msvcrt.getwch``/``ungetch`` are deliberately unused.  ``ungetch`` takes a
+    single *byte* and feeds the CRT's narrow ``getch`` buffer, while
+    ``getwch``/``input()`` read the wide one; a pushed-back byte therefore
+    leaves ``kbhit()`` reporting a keystroke that ``getwch`` blocks on forever.
+    Both failure modes were measured on this platform before this class existed.
     """
 
-    def __init__(self, module: Any = None, stream: Any = None) -> None:
-        if module is None:
-            import msvcrt as module  # noqa: PLC0415 - platform-only import
-        self._msvcrt = module
+    #: ``EventType`` of a key event in a console INPUT_RECORD.
+    KEY_EVENT = 0x0001
+
+    def __init__(self, stream: Any = None) -> None:
+        import ctypes  # noqa: PLC0415 - platform-only import
+        import msvcrt  # noqa: PLC0415
+
+        from ctypes import wintypes  # noqa: PLC0415
+
+        class _KeyEventRecord(ctypes.Structure):
+            _fields_ = [
+                ("bKeyDown", wintypes.BOOL),
+                ("wRepeatCount", wintypes.WORD),
+                ("wVirtualKeyCode", wintypes.WORD),
+                ("wVirtualScanCode", wintypes.WORD),
+                ("UnicodeChar", wintypes.WCHAR),
+                ("dwControlKeyState", wintypes.DWORD),
+            ]
+
+        class _InputRecord(ctypes.Structure):
+            _fields_ = [("EventType", wintypes.WORD), ("Event", _KeyEventRecord)]
+
+        self._ctypes = ctypes
+        self._wintypes = wintypes
+        self._record_type = _InputRecord
+        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        source = stream if stream is not None else sys.stdin
+        self._handle = wintypes.HANDLE(msvcrt.get_osfhandle(source.fileno()))
+
+    def count(self) -> int:
+        """How many records are waiting (0 when the queue is empty)."""
+        pending = self._wintypes.DWORD()
+        ok = self._kernel32.GetNumberOfConsoleInputEvents(
+            self._handle, self._ctypes.byref(pending)
+        )
+        return int(pending.value) if ok else 0
+
+    def peek(self, limit: int) -> list:
+        """The queued records, WITHOUT removing them."""
+        if limit <= 0:
+            return []
+        buffer = (self._record_type * limit)()
+        got = self._wintypes.DWORD()
+        ok = self._kernel32.PeekConsoleInputW(
+            self._handle, buffer, limit, self._ctypes.byref(got)
+        )
+        if not ok:
+            return []
+        return [buffer[i] for i in range(got.value)]
+
+    def drain(self, limit: int) -> list:
+        """Remove and return up to *limit* records."""
+        if limit <= 0:
+            return []
+        buffer = (self._record_type * limit)()
+        got = self._wintypes.DWORD()
+        ok = self._kernel32.ReadConsoleInputW(
+            self._handle, buffer, limit, self._ctypes.byref(got)
+        )
+        if not ok:
+            return []
+        return [buffer[i] for i in range(got.value)]
+
+    def restore(self, records: list) -> None:
+        """Push records back into the queue (head first)."""
+        if not records:
+            return
+        batch = (self._record_type * len(records))()
+        for index, record in enumerate(records):
+            batch[index] = record
+        written = self._wintypes.DWORD()
+        self._kernel32.WriteConsoleInputW(
+            self._handle, batch, len(records), self._ctypes.byref(written)
+        )
+
+    def is_escape(self, record: Any) -> bool:
+        """True when *record* is a key event for the Escape key.
+
+        Arrow keys and friends arrive as ``\\x00``/``\\xe0`` prefixed records
+        with a different virtual-key code, so this is not fooled by them.
+        """
+        return (
+            int(record.EventType) == self.KEY_EVENT
+            and int(record.Event.wVirtualKeyCode) == ESCAPE_VK
+        )
+
+
+class WindowsKeys:
+    """Escape detection on Windows by peeking the console input buffer.
+
+    ``console`` is injectable so tests can drive it without a real console.
+    """
+
+    def __init__(self, console: Any = None, stream: Any = None) -> None:
         self._stream = stream if stream is not None else sys.stdin
-        self._typed_ahead = ""
+        self._console = console
+        self._console_failed = False
+
+    def _records(self) -> Any:
+        """The console backend, created on first use (``None`` if unusable)."""
+        if self._console is not None:
+            return self._console
+        if self._console_failed:
+            return None
+        try:
+            self._console = _WinConsoleRecords(self._stream)
+        except Exception:  # no console handle behind this stream
+            self._console_failed = True
+            return None
+        return self._console
 
     def available(self) -> bool:
         stream = self._stream
         if stream is None:
             return False
         try:
-            return bool(stream.isatty())
+            if not bool(stream.isatty()):
+                return False
         except Exception:
             return False
+        return self._records() is not None
 
     def read(self) -> Optional[str]:
+        """``"escape"`` for a real Escape press, else ``None``.
+
+        Nothing is consumed unless Escape was actually pressed, so whatever the
+        user typed ahead is still waiting for the next ``input()``.
+        """
+        console = self._records()
+        if console is None:
+            return None
         try:
-            if not self._msvcrt.kbhit():
+            pending = console.count()
+            if pending <= 0:
                 return None
-            key = self._msvcrt.getwch()
+            queued = console.peek(pending)
+            if not any(console.is_escape(record) for record in queued):
+                return None
+            # Escape is really there: take the queue, drop only the Escape
+            # records, and put everything else back in the same order.
+            consumed = console.drain(pending)
+            console.restore(
+                [record for record in consumed if not console.is_escape(record)]
+            )
+            return "escape"
         except Exception:  # console gone away mid-turn: stop watching
             return None
-        if key == "\x1b":
-            return "escape"
-        # Not Escape: hand the character back to the console buffer so the
-        # next ``input()`` still receives what the user typed ahead.  A
-        # special-key prefix ("\x00"/"\xe0") is pushed back the same way; its
-        # second byte is still queued right behind it.
-        try:
-            self._msvcrt.ungetch(key)
-        except Exception:
-            self._typed_ahead += key
-        return None
 
     def take_typed_ahead(self) -> str:
-        text, self._typed_ahead = self._typed_ahead, ""
-        return text
+        """Always "" — the buffer was never touched, so nothing is held here."""
+        return ""
 
 
 class PosixKeys:

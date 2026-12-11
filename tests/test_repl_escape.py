@@ -25,21 +25,55 @@ class _FakeStdin(io.StringIO):
         return self._tty
 
 
-class _FakeMsvcrt:
-    """Just enough of ``msvcrt`` to drive :class:`WindowsKeys`."""
+class _FakeRecord:
+    """One console INPUT_RECORD: only the fields the poller looks at."""
 
-    def __init__(self, keys: list[str]) -> None:
-        self._keys = list(keys)
-        self.unget: list[str] = []
+    KEY_EVENT = 0x0001
 
-    def kbhit(self) -> bool:
-        return bool(self._keys)
+    def __init__(self, char: str = "", vk: int = 0x00, event_type: int = 0x0001):
+        self.EventType = event_type
+        self.Event = type("_Event", (), {"wVirtualKeyCode": vk, "UnicodeChar": char})()
 
-    def getwch(self) -> str:
-        return self._keys.pop(0)
 
-    def ungetch(self, key: str) -> None:
-        self.unget.append(key)
+def _key(char: str, vk: int = 0x00) -> _FakeRecord:
+    """A key-down record for *char* (no key-up, as type-ahead really looks)."""
+    return _FakeRecord(char, vk)
+
+
+def _escape_key() -> _FakeRecord:
+    return _FakeRecord("\x1b", vk=repl_escape.ESCAPE_VK)
+
+
+class _FakeConsole:
+    """Stand-in for the real console input buffer (``_WinConsoleRecords``).
+
+    Mirrors the measured contract of the Win32 calls: ``peek`` does NOT consume,
+    ``drain`` removes, ``restore`` puts records back at the head of the queue.
+    """
+
+    def __init__(self, records: list) -> None:
+        self.records = list(records)
+        self.drained: list = []
+
+    def count(self) -> int:
+        return len(self.records)
+
+    def peek(self, limit: int) -> list:
+        return list(self.records[:limit])
+
+    def drain(self, limit: int) -> list:
+        taken, self.records = self.records[:limit], self.records[limit:]
+        self.drained.extend(taken)
+        return taken
+
+    def restore(self, records: list) -> None:
+        self.records = list(records) + self.records
+
+    def is_escape(self, record) -> bool:
+        return (
+            int(record.EventType) == _FakeRecord.KEY_EVENT
+            and int(record.Event.wVirtualKeyCode) == repl_escape.ESCAPE_VK
+        )
 
 
 class _ScriptedSource:
@@ -65,21 +99,48 @@ class _ScriptedSource:
 
 def test_windows_escape_is_detected_as_escape():
     keys = repl_escape.WindowsKeys(
-        module=_FakeMsvcrt(["\x1b"]), stream=_FakeStdin()
+        console=_FakeConsole([_escape_key()]), stream=_FakeStdin()
     )
     assert keys.read() == "escape"
 
 
-def test_windows_non_escape_char_is_pushed_back_untouched():
-    fake = _FakeMsvcrt(["q"])
-    keys = repl_escape.WindowsKeys(module=fake, stream=_FakeStdin())
+def test_windows_non_escape_char_is_left_in_the_console_buffer():
+    """Type-ahead must survive: peeking cannot steal what the user typed."""
+    console = _FakeConsole([_key("q", vk=0x51)])
+    keys = repl_escape.WindowsKeys(console=console, stream=_FakeStdin())
+
     assert keys.read() is None
-    assert fake.unget == ["q"], "type-ahead must not be swallowed"
+    assert [r.Event.UnicodeChar for r in console.records] == ["q"], (
+        "the queued character must still be there for the next input()"
+    )
+    assert console.drained == [], "nothing may be consumed when it is not Escape"
+    assert keys.take_typed_ahead() == "", "the buffer was untouched, so nothing held"
+
+
+def test_windows_escape_removes_only_the_escape_and_keeps_type_ahead():
+    console = _FakeConsole([_key("x", vk=0x58), _escape_key(), _key("y", vk=0x59)])
+    keys = repl_escape.WindowsKeys(console=console, stream=_FakeStdin())
+
+    assert keys.read() == "escape"
+    assert [r.Event.UnicodeChar for r in console.records] == ["x", "y"], (
+        "the characters typed around the Escape must be preserved, in order"
+    )
+
+
+def test_windows_arrow_key_prefix_is_not_an_escape():
+    """``\\x00``/``\\xe0`` prefixed special keys must not read as Escape."""
+    console = _FakeConsole(
+        [_key("\x00", vk=0x26), _key("H", vk=0x26)]  # Up arrow
+    )
+    keys = repl_escape.WindowsKeys(console=console, stream=_FakeStdin())
+
+    assert keys.read() is None
+    assert len(console.records) == 2, "the arrow key must stay queued"
 
 
 def test_windows_source_is_unavailable_without_a_tty():
     keys = repl_escape.WindowsKeys(
-        module=_FakeMsvcrt([]), stream=_FakeStdin(tty=False)
+        console=_FakeConsole([]), stream=_FakeStdin(tty=False)
     )
     assert keys.available() is False
 
