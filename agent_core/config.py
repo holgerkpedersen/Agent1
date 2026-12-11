@@ -104,6 +104,17 @@ class AgentSettings:
             os.environ.get("AGENT_DISPLAY_MODE")
         )
     )
+    #: Per-call visibility INSIDE the INTENT transcript (``display intent
+    #: --calls``).  INTENT is human language only by design, so a tool name
+    #: and its arguments are otherwise never printed; flipping this adds one
+    #: ``[tool]`` line per planned call underneath the plain-language block.
+    #: Default False keeps the transcript exactly as it was.  Set via
+    #: ``AGENT_INTENT_CALLS`` (1/0, true/false, yes/no, on/off).
+    intent_show_calls: bool = field(
+        default_factory=lambda: _parse_bool(
+            os.environ.get("AGENT_INTENT_CALLS"), False
+        )
+    )
     #: LLM provider selection (decision #009/#010): lmstudio (default) or
     #: opencode.  A model prefix ("opencode-go/...") overrides this.
     llm_provider: str = field(
@@ -560,6 +571,8 @@ def load_agent_settings(env_path: Path | None = None) -> AgentSettings:
         AGENT_COMPILATION_CHECK_TIMEOUT_SEC -> compilation_check_timeout_sec (float)
         AGENT_DISPLAY_MODE -> display_mode
         (AgentDisplayMode: verbose|normal|clean|quiet|intent, default verbose)
+        AGENT_INTENT_CALLS -> intent_show_calls (bool, default false)
+        (print a [tool] line per call inside the INTENT transcript)
         AGENT_STREAM_FINAL_ANSWER -> stream_final_answer (bool, default false)
     """
     env_vars = _load_env_file(env_path)
@@ -578,6 +591,10 @@ def load_agent_settings(env_path: Path | None = None) -> AgentSettings:
     # AGENT_DISPLAY_MODE may also live in the .env file (merged already covers it).
     display_mode_raw = os.environ.get("AGENT_DISPLAY_MODE") or env_vars.get(
         "AGENT_DISPLAY_MODE"
+    )
+    # Same .env-or-process-env resolution for the INTENT per-call toggle.
+    intent_calls_raw = os.environ.get("AGENT_INTENT_CALLS") or env_vars.get(
+        "AGENT_INTENT_CALLS"
     )
 
     workspace_root_str = merged.get("AGENT_WORKSPACE_ROOT")
@@ -619,6 +636,7 @@ def load_agent_settings(env_path: Path | None = None) -> AgentSettings:
             COMPILATION_CHECK_TIMEOUT,
         ),
         display_mode=_parse_display_mode(display_mode_raw, AgentDisplayMode.VERBOSE),
+        intent_show_calls=_parse_bool(intent_calls_raw, False),
         llm_provider=llm_provider,
         llm_providers=llm_providers,
         opencode_server_url=(

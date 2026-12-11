@@ -256,7 +256,7 @@ SEED: dict[str, dict[str, Any]] = {
             "knowledge_graph_entries and stale_files."
         ),
         "ToolLoopRunner.run": (
-            "tool_loop.py (~1052; class ~884): drives messages through "
+            "tool_loop.py (~1080; class ~901): drives messages through "
             "llm_chat_fn/execute_tool_fn until answer or budget."
         ),
         "_run_chained_tool_loop": (

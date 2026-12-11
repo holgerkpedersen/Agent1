@@ -68,6 +68,23 @@ class DisplayMode(str, enum.Enum):
     INTENT = "intent"  # intent block per round (narration + full planned calls)
 
 
+def _settings_intent_show_calls() -> bool:
+    """The persisted ``AGENT_INTENT_CALLS`` toggle, fail-open to ``False``.
+
+    Read through the settings loader (``.env`` + process env) so
+    ``display intent --calls`` survives a REPL restart.  Any failure — a
+    broken settings file, an import error — yields ``False``: INTENT's
+    documented human-language-only transcript is the safe default, and a
+    display preference must never break a run.
+    """
+    try:
+        from agent_core.config import load_agent_settings
+
+        return bool(getattr(load_agent_settings(), "intent_show_calls", False))
+    except Exception:
+        return False
+
+
 #: Injected into the history when only a few iterations remain, so the model
 #: starts wrapping up instead of discovering the cap when it is too late.
 _DEADLINE_NOTE = (
@@ -895,6 +912,7 @@ class ToolLoopRunner:
         no_mutation_limit: int = 30,
         force_after_no_mutation: int = 50,
         display_mode: DisplayMode | str | None = None,
+        intent_show_calls: bool | None = None,
         trace: TraceSink | None = None,
         effects_fn: Callable[[str, dict[str, Any]], list[str]] | None = None,
         in_loop_compact: bool = True,
@@ -983,6 +1001,16 @@ class ToolLoopRunner:
                 self.display_mode = DisplayMode.VERBOSE
         else:
             self.display_mode = DisplayMode.VERBOSE
+        #: Per-call visibility inside the INTENT transcript.  INTENT is human
+        #: language only — it says WHAT the agent intends and never which tool
+        #: implements it — so this stays False unless the user asks for the
+        #: calls with ``display intent --calls`` (AGENT_INTENT_CALLS=1).  When
+        #: True, each planned call gains one ``[tool] name(args)`` line under
+        #: its plain-language ``intent:``/``why:`` lines; the human block is
+        #: kept, never replaced.  ``None`` falls back to the persisted setting.
+        if intent_show_calls is None:
+            intent_show_calls = _settings_intent_show_calls()
+        self.intent_show_calls = bool(intent_show_calls)
         #: Optional trace sink (harnessfix.tracing.TraceWriter).  When None the
         #: loop emits nothing and behaves byte-identically to before tracing.
         self._trace = trace
@@ -1661,6 +1689,7 @@ class ToolLoopRunner:
                         tool_calls,
                         prev_result,
                         command_intents,
+                        show_calls=self.intent_show_calls,
                     )
                 elif self.display_mode == DisplayMode.QUIET:
                     # QUIET shows the OVERALL intent of the round - a single
@@ -2949,6 +2978,7 @@ def _print_intent(
     tool_calls: list[Any],
     prev_result: str = "",
     command_intents: dict[str, str] | None = None,
+    show_calls: bool = False,
 ) -> None:
     """INTENT display: print one block per LLM round before its tool calls run.
 
@@ -2967,6 +2997,12 @@ def _print_intent(
     what the command is trying to achieve, which the heuristic renderer cannot
     do for anything outside the few families ``_run_purpose`` recognizes
     (those would otherwise print the generic ``to execute (command)``).
+
+    ``show_calls`` (``display intent --calls``) adds ONE ``[tool] name(args)``
+    line per planned call, right under that call's plain-language lines.  It is
+    OFF by default and never replaces the human block: the sentence still says
+    what the call is for, the extra line only names the tool and its
+    arguments, so a user debugging WHY something ran can see which call it was.
     """
     print(f"  {magenta(f'[intent {iteration + 1}]')}")
     text = " ".join(_narration_text(narration).split())
@@ -3004,6 +3040,14 @@ def _print_intent(
                 print(f"    {gray('intent: ' + phrase)}")
         why = _short_intent_why(name, _quiet_safe_args(name, args), prev_result)
         print(f"      {gray('why: ' + why)}")
+        if show_calls:
+            # Opt-in (``display intent --calls``): ONE line naming the tool and
+            # its arguments, appended BELOW the human-language lines so the
+            # block keeps its intent-first shape.  Arguments are rendered in
+            # full (``_fmt_args_full``) — a half-shown command tells the user
+            # nothing about what actually ran.
+            label = cyan(name) + "(" + gray(_fmt_args_full(args)) + ")"
+            print(f"      {yellow('[tool]')} {label}")
 
 
 def _print_intent_quiet(
