@@ -1,3 +1,12 @@
+## 2026-12-04 - test: remove order and timing assumptions from two session/plan tests
+
+**Change**: two test-only fixes, no production code touched.
+
+1. `tests/test_session_cli.py::test_new_session_is_created_and_activated` asserted `list_sessions()` returned `["work", "default"]` in exact order. `list_sessions()` sorts by `updated_at`, which has one-second precision, so the order flips when a second boundary falls between creating `work` and listing. It failed once in the full run (6104 passed, 1 failed, 22 skipped) and passed when run alone and with its neighbouring files. The assertion now compares the sorted ids.
+2. `tests/test_plan_verifier.py`: `test_same_file_is_case_and_separator_insensitive` is split into a separator-only test (always runs) and a case-insensitivity test that is skipped on case-sensitive filesystems, where `/TMP` is a different path.
+
+**Verification**: `python -m pytest tests/test_session_cli.py tests/test_plan_verifier.py -q --no-cov` -> 60 passed. The 11 tests listed in the previous `.pytest_cache/lastfailed` pass when rerun. Full suite before fix 1: 6104 passed, 22 skipped, 1 failed.
+
 ## 2026-12-03 - fix(commands): accept REPL-quoted paths and resolve `workflow --from` against the CWD
 
 **Change**: Two input-path defects, both reproduced from the same session log.

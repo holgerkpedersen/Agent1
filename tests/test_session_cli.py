@@ -37,7 +37,10 @@ def test_new_session_is_created_and_activated() -> None:
     assert selection.should_exit is False
     assert selection.session_id == "work"
     assert current_session_id() == "work"
-    assert [m.id for m in list_sessions()] == ["work", "default"]
+    # list_sessions sorts by updated_at, which has one-second precision, so
+    # the order flips when a second boundary falls between create and list.
+    # The test is about which sessions exist, not their order.
+    assert sorted(m.id for m in list_sessions()) == ["default", "work"]
 
 
 def test_missing_session_exits_with_guidance(capsys) -> None:

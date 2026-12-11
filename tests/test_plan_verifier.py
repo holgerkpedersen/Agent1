@@ -230,10 +230,20 @@ class TestOutputConflict:
     def test_fresh_output_is_clean(self, tmp_path):
         assert output_conflict(tmp_path / "new.md", [tmp_path / "a.md"]) is None
 
-    def test_same_file_is_case_and_separator_insensitive(self, tmp_path):
+    def test_same_file_is_separator_insensitive(self, tmp_path):
         target = tmp_path / "plan.txt"
         target.write_text("x", encoding="utf-8")
-        variant = str(tmp_path).upper() + os.sep + "." + os.sep + "plan.txt"
+        variant = str(tmp_path) + os.sep + "." + os.sep + "plan.txt"
+        assert same_file(target, variant)
+
+    @pytest.mark.skipif(
+        os.path.normcase("A") == "A",
+        reason="case-sensitive filesystem (POSIX): /TMP is a different path",
+    )
+    def test_same_file_is_case_insensitive_on_case_insensitive_os(self, tmp_path):
+        target = tmp_path / "plan.txt"
+        target.write_text("x", encoding="utf-8")
+        variant = str(tmp_path).upper() + os.sep + "plan.txt"
         assert same_file(target, variant)
 
     def test_distinct_files_are_not_equal(self, tmp_path):
