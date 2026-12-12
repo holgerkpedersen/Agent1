@@ -140,17 +140,24 @@ def _agent_mod() -> Any:
     return _agent_mod
 
 
-def _start_line_editing(agent: Any = None) -> bool:
-    """Turn on terminal line editing (arrow keys, command recall).
+def _start_line_editing(agent: Any = None, commands: Any = ()) -> bool:
+    """Turn on terminal line editing (arrow keys, command recall, TAB).
 
     Without ``readline`` the terminal stays in canonical mode: the up arrow
     does not recall the previous command and the raw escape bytes end up in
     the command text.  The history is stored in ``<workspace>/.agent_history``.
 
+    ``commands`` feeds TAB completion: the first word completes against the
+    REPL command names, later words against workspace paths.
+
     Returns True when line editing is active.
     """
     workspace = getattr(agent, "workspace", None)
     try:
+        if commands:
+            from agent_core.line_editing import set_command_names
+
+            set_command_names(commands)
         return _enable_line_editing(workspace=workspace)
     except Exception:  # pragma: no cover - readline must never break the REPL
         logger.debug("line editing unavailable", exc_info=True)
@@ -324,6 +331,21 @@ def _build_registry() -> CommandRegistry:
     return registry
 
 
+def _commands_hint(count: int) -> str:
+    """One-line banner entry point for the command list.
+
+    The startup banner used to print every registered command (43 lines of
+    synopsis before the first prompt), which pushed the workspace/model header
+    off the screen.  It now names the count and the entry points; ``help``
+    renders the full grouped list on demand.
+    """
+    return (
+        f"  {count} commands available - "
+        f"{cyan('help')} {gray('lists them by group,')} "
+        f"{cyan('help <command>')} {gray('shows one in full')}"
+    )
+
+
 def _persist_session_state(agent: "Agent") -> None:
     """Persist the active session's metadata/history on every exit path."""
     try:
@@ -489,10 +511,8 @@ async def run_interactive() -> None:
         print(_escape_hint_line())
     print(blue("=" * 50))
     registry = _build_registry()
-    for name in sorted(registry.names()):
-        cmd = registry.get(name)
-        synopsis = cmd.help_text.splitlines()[0].strip() if cmd else name
-        print(f"  {cyan(synopsis)}")
+    print(_commands_hint(len(registry.names())))
+    print(gray("  Tip: `help <command>` shows one command in full."))
     print(
         gray(
             "  Tip: `propose <taskplan.md>` (or `implement --propose` / "
@@ -502,7 +522,6 @@ async def run_interactive() -> None:
     )
     print(f"  {cyan('quit')} - {gray('Exit')}")
     print(blue("=" * 50))
-    _register_commands(registry)
     from agent_core.commands.freshness import (
         diff_snapshots,
         format_stale_warning,
@@ -511,7 +530,7 @@ async def run_interactive() -> None:
 
     _code_snapshot = loaded_module_fingerprints(__file__)
     _install_signal_handlers(agent)
-    _start_line_editing(agent)
+    _start_line_editing(agent, registry.names())
     while True:
         try:
             branch = _current_git_branch() or "?"

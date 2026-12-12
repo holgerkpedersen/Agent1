@@ -29,6 +29,30 @@ Run: `python agent.py`
 
 Any text not matching a command is sent to the LLM as **natural language** with full conversation history. The conversation **persists across sessions** in `chat_history.json` (project root, git-ignored), so a new REPL run continues where the last one left off — use `clear` to reset it.
 
+### Line editing, recall and TAB completion
+
+The prompt uses the standard `readline` module, so the usual keys work:
+
+| Key       | Effect                                                    |
+| --------- | --------------------------------------------------------- |
+| Up / Down | Recall the previous / next typed line                     |
+| Left/Right| Move the cursor inside the line                           |
+| `Ctrl+A` / `Ctrl+E` | Jump to the start / end of the line              |
+| `Ctrl+R`  | Reverse-search the recall history                         |
+| TAB       | Complete a command name (first word) or a path (arguments) |
+
+TAB completion works in two positions: as the **first word** it completes the
+command names, and as an **argument** it completes workspace paths relative to
+the workspace root — `read agent_core/li` completes to
+`read agent_core/line_editing.py`. A directory keeps the word open with a
+separator so a second TAB descends into it; files end the word with a space.
+Dotfiles are offered only when the prefix starts with a dot.
+
+Recall history is stored in `<workspace>/.agent_history` (git-ignored, capped at
+1000 entries). On Windows `readline` is normally missing, so the REPL degrades
+to plain `input()`: no arrow keys, no TAB completion, but everything else keeps
+working.
+
 ### Named sessions
 
 A session isolates conversation history, agent memory, turn log, model/provider

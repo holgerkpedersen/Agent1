@@ -63,11 +63,13 @@ def test_memory_command_is_registered() -> None:
 
 
 def test_help_lists_every_registered_command(capsys, monkeypatch) -> None:
-    """``help`` builds its OWN registry, so the two lists can drift.
+    """``help`` must list exactly what the registry dispatches.
 
-    ``help_cmd`` mirrors ``_register_commands`` by hand; before this test the
-    mirror had silently fallen behind (``habits`` and ``issue`` were
-    registered but absent from ``help``).  Pin the two against each other.
+    ``help_cmd`` used to mirror ``_register_commands`` by hand; the mirror had
+    silently fallen behind (``habits`` and ``issue`` were registered but
+    absent from ``help``).  It now builds the same registry, so drift is
+    structurally impossible — this test pins that contract anyway, because a
+    future edit could reintroduce a hand-written list.
     """
     real = CommandRegistry()
     agent_mod._register_commands(real)
@@ -75,19 +77,37 @@ def test_help_lists_every_registered_command(capsys, monkeypatch) -> None:
     asyncio.run(HelpCommand().execute([], None))
     out = capsys.readouterr().out
 
-    listed = {
-        line.split()[0]
-        for line in out.splitlines()
-        if line.startswith("  ") and line.split()
-    }
+    # The listing is a rich grid (heading, then one "name  synopsis" row per
+    # command) or the plain fallback ("  name<pad> synopsis").  In both, a
+    # command row starts with the command name, so compare first tokens and
+    # let group headings and the trailing hint fall out as non-commands.
+    listed = set()
+    for line in out.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("`", "─", "┌", "└", "├")):
+            continue
+        listed.add(stripped.split()[0].lstrip("│").strip())
     missing = real.names() - listed
     assert not missing, f"help does not list registered command(s): {sorted(missing)}"
+
+
+def test_help_groups_commands_under_headings(capsys) -> None:
+    """Every group heading is shown, and ungrouped commands fall into Other."""
+    from agent_core.commands.catalog import COMMAND_GROUPS
+
+    asyncio.run(HelpCommand().execute([], None))
+    out = capsys.readouterr().out
+
+    for _key, heading in COMMAND_GROUPS:
+        assert heading in out, f"group heading {heading!r} missing from help"
+    assert "Other" in out, "an ungrouped command must not vanish from the listing"
 
 
 def test_help_shows_memory_details(capsys) -> None:
     asyncio.run(HelpCommand().execute(["memory"], None))
     out = capsys.readouterr().out
-    assert "memory:" in out
+    # The command name heads the panel (rich) or the block (plain fallback).
+    assert "memory" in out
     assert "--latency" in out
 
 
