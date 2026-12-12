@@ -522,6 +522,18 @@ into `implement <tasks> <analysis> <plan> <entities> --workspace . --modify`
   `tests/test_commit_policy.py::TestCommitMsgHookPortability` does. Hooks are
   also pinned to `eol=lf` in `.gitattributes` — a CRLF checkout appends `\r`
   to each command and sh fails on it.
+  **The `/bin/sh` warning on every commit is known noise — do not "fix" it.**
+  Each commit prints `[WARNING] A shebang '/bin/sh' was found but does not match
+  any supported or configured template` / `[ERROR] Could not launch '/bin/sh'.
+  Using default interpreter instead.` That is git-for-Windows' own hook launcher
+  (`git 2.54.0.windows.1`) tripping over the polyglot shebang, not this repo's
+  code. The hooks still run and still gate: verified 2026 session via
+  `git hook run commit-msg` — subject `wip` → **exit 1**, a valid subject →
+  **exit 0**. The config key the message names (`shebang_can_run_anything`) is
+  not a real git key (no docs, snake_case where git config is camelCase), and
+  `git -c hook.shebangCanRunAnything=false hook run commit-msg` does not
+  silence it. Leave the shebang alone: changing it to a bare `#!/usr/bin/env
+  python3` would reintroduce the fatal every-commit failure described above.
 - Implement auto-runs `py_compile` on every written file.
 
 ## Conventions
