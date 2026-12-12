@@ -31,8 +31,22 @@ try:
 except ImportError:  # pragma: no cover - Windows has no pty/termios
     pty = None  # type: ignore[assignment]
 
+def _missing_posix_pty() -> bool:
+    """True when this interpreter cannot give the tests a pseudo terminal.
+
+    The guard is derived from the IMPORT, not from ``sys.platform`` alone.
+    Keying the skip on the platform string meant any interpreter that is not
+    literally ``"win32"`` yet still has no ``pty`` module (a Windows build
+    reporting a different platform, or a stripped POSIX build) collected all
+    six tests and then failed every one with
+    ``AttributeError: 'NoneType' object has no attribute 'fork'`` -- a red
+    suite instead of an honest skip.
+    """
+    return pty is None or sys.platform == "win32"
+
+
 pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="pty test needs a POSIX pseudo terminal"
+    _missing_posix_pty(), reason="pty test needs a POSIX pseudo terminal"
 )
 
 

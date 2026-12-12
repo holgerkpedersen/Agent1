@@ -479,6 +479,16 @@ into `implement <tasks> <analysis> <plan> <entities> --workspace . --modify`
     tests only; first run builds the map).
   - Fast lane: `python -m pytest -q --no-cov -x -m "not integration and not harnessfix_self_test" --ignore=tests/performance --ignore=tests/integration`.
 - Targeted: `python -m pytest tests/test_implement_safety.py tests/test_tool_loop_nlp.py -q --no-cov`.
+- **POSIX-only tests (pty / termios) on this Windows box.** `tests/test_repl_line_editing.py`
+  drives a real pseudo terminal, so it skips on `win32` — but CI runs the suite on
+  `ubuntu-24.04` too, where all six tests must PASS (they are not dead weight). To
+  reproduce that lane locally instead of trusting CI, use the installed WSL distro:
+  `wsl -d Ubuntu-24.04 -e bash -lc "cd /mnt/c/Dev/Agent1 && python3 -m pytest tests/test_repl_line_editing.py -q --no-cov -p no:cacheprovider"`.
+  Measured 2026 session: **6 passed in 5.5s** (Python 3.12.3, readline/pty/termios present).
+  The skip is guarded on the `pty` IMPORT, not on `sys.platform` — see
+  `tests/test_pty_skip_guard.py`, which fails if the guard reverts to a platform-string
+  check (that version collected all six tests on a pty-less non-`win32` interpreter and
+  failed every one with `AttributeError: 'NoneType' object has no attribute 'fork'`).
 - mypy: `python -m mypy <file>`. CI runs `mypy agent_core --strict` with
   `continue-on-error: true` (.github/workflows/ci.yml), so a mypy error is
   **advisory** and never fails the build — do not treat it as the CI blocker.
