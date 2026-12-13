@@ -303,18 +303,14 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "merge",
             "description": (
-                "Merge a branch into the current one — non-interactively, so it "
-                "can never hang on an editor. Call action='status' FIRST to see "
-                "whether a merge is already in progress. Start one with "
-                "action='start', branch='<name>' (this is the ONLY action that "
-                "takes a branch). After a conflict: resolve the files, stage "
-                "them with git(subcommand='add', args='-A'), then call "
-                "action='continue' — 'continue', 'abort' and 'quit' take NO "
-                "arguments (git rejects `merge --continue --no-edit` with "
-                "'--continue expects no arguments'), and this tool ignores any "
-                "branch/args you pass to them. Use action='abort' to back out "
-                "and restore the pre-merge state. Prefer this over "
-                "git(subcommand=...) for merges."
+                "Merge a branch into the current one, non-interactively (so it "
+                "never hangs on an editor). Call action='status' FIRST. Only "
+                "action='start' takes a branch. After a conflict: resolve the "
+                "files, stage them with git(subcommand='add', args='-A'), then "
+                "call action='continue'. 'continue', 'abort' and 'quit' take NO "
+                "arguments — git rejects them, and this tool ignores any args "
+                "passed to them. Prefer this over git(subcommand=...) for "
+                "merges."
             ),
             "parameters": {
                 "type": "object",
@@ -322,7 +318,6 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "action": {
                         "type": "string",
                         "description": (
-                            "One of: status, start, continue, abort, quit. "
                             "'status' (default) reports whether a merge is in "
                             "progress and lists unresolved conflicts; 'start' "
                             "begins a merge and needs 'branch'; 'continue' "
@@ -334,24 +329,23 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "branch": {
                         "type": "string",
                         "description": (
-                            "The branch or commit to merge INTO the current "
-                            "branch. Required for action='start' only; ignored "
-                            "by every other action."
+                            "Branch or commit to merge INTO the current branch. "
+                            "For action='start' only; ignored by every other "
+                            "action."
                         ),
                     },
                     "strategy": {
                         "type": "string",
                         "description": (
-                            "Merge strategy (-s). One of: ort, recursive, "
-                            "resolve, octopus, subtree, ours. Optional."
+                            "Merge strategy (-s): ort, recursive, resolve, "
+                            "octopus, subtree, ours."
                         ),
                     },
                     "strategy_option": {
                         "type": "string",
                         "description": (
-                            "Strategy option (-X), e.g. 'theirs' or 'ours' to "
-                            "auto-resolve conflicting hunks in favour of one "
-                            "side. Optional."
+                            "Strategy option (-X); 'theirs'/'ours' auto-resolve "
+                            "conflicting hunks in favour of one side."
                         ),
                     },
                     "ff": {
@@ -365,30 +359,29 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "message": {
                         "type": "string",
                         "description": (
-                            "Commit message for the merge (-m). Optional; "
-                            "without it git's default merge message is used "
-                            "and no editor is opened."
+                            "Commit message for the merge (-m). Without it "
+                            "git's default message is used and no editor opens."
                         ),
                     },
                     "squash": {
                         "type": "boolean",
                         "description": (
-                            "Stage the merged changes without committing and "
-                            "without recording a merge (--squash). Optional."
+                            "Stage the merged changes without committing or "
+                            "recording a merge (--squash)."
                         ),
                     },
                     "no_commit": {
                         "type": "boolean",
                         "description": (
-                            "Stop before creating the merge commit, leaving "
-                            "the result staged (--no-commit). Optional."
+                            "Stop before creating the merge commit, leaving the "
+                            "result staged (--no-commit)."
                         ),
                     },
                     "allow_unrelated": {
                         "type": "boolean",
                         "description": (
-                            "Allow merging a history with no common ancestor "
-                            "(--allow-unrelated-histories). Optional."
+                            "Merge histories with no common ancestor "
+                            "(--allow-unrelated-histories)."
                         ),
                     },
                 },
@@ -968,10 +961,8 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "hue_control",
             "description": (
-                "Control Philips Hue smart lights via the Hue Bridge. "
-                "Supports both V1 API (white+color temperature) and V2 API "
-                "(full RGB colors). List lights, get status, set "
-                "on/off/brightness/color temperature, or set arbitrary RGB colors."
+                "Control Philips Hue smart lights via the Hue Bridge (V1 API "
+                "for white/colour-temperature bulbs, V2 API for full RGB)."
             ),
             "parameters": {
                 "type": "object",
@@ -987,16 +978,15 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                             "set_color_named",
                         ],
                         "description": (
-                            "Action to perform: list_lights, get_light, "
-                            "set_light (V1 API), color_capabilities, "
-                            "set_color (RGB/HSV/XY), or set_color_named."
+                            "set_light uses the V1 API; set_color takes "
+                            "RGB/HSV/XY channels; set_color_named takes a "
+                            "colour name."
                         ),
                     },
                     "light_id": {
                         "type": "string",
                         "description": "Light ID from list_lights. Required "
-                        "for get_light, set_light, color_capabilities, "
-                        "set_color, set_color_named.",
+                        "for every action except list_lights.",
                     },
                     "name": {
                         "type": "string",
@@ -1018,47 +1008,39 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "description": "Color temperature in mirek (153=cool/blue, "
                         "500=warm/orange). Omit to leave unchanged.",
                     },
-                    # RGB/HSV/XY parameters (for full color bulbs) - used with set_color
-                    # action
+                    # RGB/HSV/XY parameters (for full color bulbs), used with
+                    # the set_color action.
                     "r": {
                         "type": "integer",
-                        "descr"
-                        "iption": "Red channel 0-255. Used with 'set_color' action.",
+                        "description": "Red channel 0-255 ('set_color').",
                     },
                     "g": {
                         "type": "integer",
-                        "descr"
-                        "iption": "Green channel 0-255. Used with 'set_color' action.",
+                        "description": "Green channel 0-255 ('set_color').",
                     },
                     "b": {
                         "type": "integer",
-                        "descr"
-                        "iption": "Blue channel 0-255. Used with 'set_color' action.",
+                        "description": "Blue channel 0-255 ('set_color').",
                     },
                     "x": {
                         "type": "number",
-                        "description": "CIE xy chromaticity x coordinate "
-                        "(0-1). Used with 'set_color' action.",
+                        "description": "CIE xy chromaticity x, 0-1 ('set_color').",
                     },
                     "y": {
                         "type": "number",
-                        "description": "CIE xy chromaticity y coordinate "
-                        "(0-1). Used with 'set_color' action.",
+                        "description": "CIE xy chromaticity y, 0-1 ('set_color').",
                     },
                     "h": {
                         "type": "integer",
-                        "descripti"
-                        "on": "HSV hue in degrees 0-360. Used with 'set_color' action.",
+                        "description": "HSV hue in degrees 0-360 ('set_color').",
                     },
                     "s": {
                         "type": "number",
-                        "description": "HSV saturation percentage 0-100. "
-                        "Used with 'set_color' action.",
+                        "description": "HSV saturation 0-100 ('set_color').",
                     },
                     "v": {
                         "type": "number",
-                        "description": "HSV value/brightness percentage "
-                        "0-100. Used with 'set_color' action.",
+                        "description": "HSV value/brightness 0-100 ('set_color').",
                     },
                 },
                 "required": ["action"],
