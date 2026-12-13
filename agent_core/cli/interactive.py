@@ -558,6 +558,11 @@ async def run_interactive() -> None:
                 print(yellow(format_stale_warning(_stale_files)))
                 _code_snapshot = loaded_module_fingerprints(__file__)
             try:
+                # posix=False is deliberate: posix=True eats the backslashes in
+                # a Windows path.  It keeps the quote characters instead, so
+                # CommandRegistry.execute() drops one quote pair per argument
+                # before dispatching (a command can opt out — see
+                # Command.preserve_arg_quotes).
                 parts = shlex.split(user_input, posix=False)
             except ValueError:
                 parts = user_input.split(maxsplit=20)

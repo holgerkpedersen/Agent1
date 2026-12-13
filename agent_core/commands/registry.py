@@ -9,6 +9,24 @@ if TYPE_CHECKING:
     from agent import Agent
 
 
+def _without_quoting(args: list[str]) -> list[str]:
+    """Drop one pair of surrounding quotes from each argument.
+
+    The REPL splits a typed line with ``shlex.split(user_input, posix=False)``
+    — ``posix=True`` would eat the backslashes in a Windows path — and that
+    mode also KEEPS the quote characters.  ``read "notes.md"`` therefore
+    arrived as ``['read', '"notes.md"']`` and path-taking commands were handed
+    a filename that does not exist.
+
+    Normalising here, at the single dispatch point, spares every command from
+    re-implementing it.  Commands that forward their arguments to another
+    parser set ``preserve_arg_quotes`` instead.
+    """
+    from .doc_paths import strip_quotes
+
+    return [strip_quotes(arg) for arg in args]
+
+
 class CommandRegistry:
     """Registry for managing and dispatching commands.
 
@@ -39,6 +57,8 @@ class CommandRegistry:
         """
         command = self._commands.get(name)
         if command:
+            if not command.preserve_arg_quotes:
+                args = _without_quoting(args)
             return await command.execute(args, agent)
         print(f"Unknown command: {name}. Type 'help' for commands.")
         return True

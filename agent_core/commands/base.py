@@ -432,6 +432,17 @@ class Command(ABC):
     #: still does useful work without a TTY (it degrades to a plain listing).
     declared_needs_terminal_input: bool | None = None
 
+    #: Keep the literal quotes on incoming arguments.
+    #:
+    #: The registry normally drops one pair of surrounding quotes from each
+    #: argument, because the REPL tokenizer keeps them (see
+    #: ``CommandRegistry.execute``).  A command that re-joins its arguments
+    #: into ONE string for another parser — ``run`` builds a shell command
+    #: line — sets this to ``True``: there the quotes still delimit a single
+    #: multi-word value.  A command that forwards a pre-split list (``git``)
+    #: needs no opt-out: the quotes would be literal characters in argv.
+    preserve_arg_quotes: bool = False
+
     @property
     @abstractmethod
     def name(self) -> str:

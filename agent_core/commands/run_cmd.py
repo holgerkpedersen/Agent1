@@ -27,6 +27,10 @@ _DEFAULT_TIMEOUT = 900
 class RunCommand(Command):
     """Execute a shell command directly (LLM-free)."""
 
+    #: The arguments are re-joined into a shell string, so a quoted value
+    #: still has to read as ONE word there.
+    preserve_arg_quotes = True
+
     @property
     def name(self) -> str:
         return "run"
