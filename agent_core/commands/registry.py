@@ -27,6 +27,24 @@ def _without_quoting(args: list[str]) -> list[str]:
     return [strip_quotes(arg) for arg in args]
 
 
+def dispatching_arguments(command: Command, args: list[str]) -> list[str]:
+    """The arguments *command* receives at dispatch.
+
+    Shared by BOTH surfaces that dispatch a command: ``CommandRegistry.execute``
+    for the terminal, and the dashboard's offline slash path (``slash.py``),
+    which resolves a command and then calls ``command.execute`` itself.  Keeping
+    the rule in one function means a quoted argument behaves the same on both,
+    instead of each surface re-deciding it.
+    """
+    # ``getattr`` rather than a plain attribute read: the default lives on
+    # ``Command``, but dispatch also sees duck-typed commands (plugins, test
+    # doubles) that never inherited it.  Absent means "normalise", which is the
+    # behaviour every command had before the attribute existed.
+    if getattr(command, "preserve_arg_quotes", False):
+        return args
+    return _without_quoting(args)
+
+
 class CommandRegistry:
     """Registry for managing and dispatching commands.
 
@@ -57,9 +75,7 @@ class CommandRegistry:
         """
         command = self._commands.get(name)
         if command:
-            if not command.preserve_arg_quotes:
-                args = _without_quoting(args)
-            return await command.execute(args, agent)
+            return await command.execute(dispatching_arguments(command, args), agent)
         print(f"Unknown command: {name}. Type 'help' for commands.")
         return True
 

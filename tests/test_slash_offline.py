@@ -123,6 +123,23 @@ def test_parse_slash_survives_unbalanced_quotes() -> None:
     assert parse_slash('/kg add "unclosed') is not None
 
 
+def test_parse_slash_keeps_the_backslashes_in_a_windows_path() -> None:
+    # Regression: the tokenizer used shlex's posix=True default, which eats
+    # backslashes, so "/read C:\Dev\Agent1\notes.md" reached the command as
+    # "C:DevAgent1notes.md" - a path that exists nowhere.
+    assert parse_slash("/read C:\\Dev\\Agent1\\notes.md") == (
+        "read",
+        ["C:\\Dev\\Agent1\\notes.md"],
+    )
+
+
+def test_parse_slash_keeps_quotes_for_dispatch_to_drop() -> None:
+    # posix=False (the REPL's mode) KEEPS the quote characters. They are not
+    # lost, only moved: dispatching_arguments drops them at dispatch, exactly
+    # as it does for a typed REPL line.
+    assert parse_slash('/read "notes.md"') == ("read", ['"notes.md"'])
+
+
 # -- the allowlist is what makes the browser path safe -------------------
 
 
@@ -180,6 +197,30 @@ def test_unlisted_command_falls_through_to_the_turn_pipeline(registry) -> None:
 
 def test_plain_text_falls_through_to_the_turn_pipeline() -> None:
     assert run_slash(_FakeAgent(), "please fix the tests") is None
+
+
+# -- argument quoting is shared with the REPL ---------------------------
+
+
+def test_a_quoted_argument_reaches_the_command_unquoted(registry) -> None:
+    # This path calls ``command.execute`` itself instead of going through
+    # ``CommandRegistry.execute``, so it once handed the command the quotes:
+    # "/read "notes.md"" read a file literally named '"notes.md"'.
+    command = _FakeCommand("read")
+    registry("read", command)
+
+    run_slash(_FakeAgent(), '/read "notes.md"')
+
+    assert command.calls == [["notes.md"]]
+
+
+def test_a_windows_path_argument_keeps_its_backslashes(registry) -> None:
+    command = _FakeCommand("read")
+    registry("read", command)
+
+    run_slash(_FakeAgent(), "/read C:\\Dev\\Agent1\\notes.md")
+
+    assert command.calls == [["C:\\Dev\\Agent1\\notes.md"]]
 
 
 # -- the shared catalogue ------------------------------------------------

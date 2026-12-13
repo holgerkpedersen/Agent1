@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .catalog import needs_terminal_input
 from .model_catalog import model_catalog, select_model
+from .registry import dispatching_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,11 @@ def parse_slash(text: str) -> Optional[Tuple[str, List[str]]]:
     if not raw_args:
         return name, []
     try:
-        args = shlex.split(raw_args)
+        # posix=False, like the REPL tokenizer: posix=True eats the backslashes
+        # in a Windows path, so "/read C:\Dev\Agent1\notes.md" reached the
+        # command as "C:DevAgent1notes.md".  Quotes are therefore KEPT here and
+        # dropped at dispatch by ``registry.dispatching_arguments``.
+        args = shlex.split(raw_args, posix=False)
     except ValueError:  # an unbalanced quote must not raise at the browser
         args = raw_args.split()
     return name, args
@@ -389,6 +394,10 @@ def run_slash(
     non_interactive = _NON_INTERACTIVE_ARGS.get(name)
     if non_interactive and not any(a.lstrip("-") in ("stats",) for a in call_args):
         call_args.extend(non_interactive)
+    # This path calls ``command.execute`` directly, so it does not pass through
+    # ``CommandRegistry.execute`` where quotes are normally dropped.  Apply the
+    # registry's own rule rather than re-deciding it here.
+    call_args = dispatching_arguments(command, call_args)
     try:
         with contextlib.redirect_stdout(buffer):
             _run_coro(command.execute(call_args, agent))

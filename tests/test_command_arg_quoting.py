@@ -168,6 +168,33 @@ def test_preserve_arg_quotes_defaults_to_false():
     assert RunCommand().preserve_arg_quotes is True
 
 
+def test_a_duck_typed_command_without_the_attribute_is_still_dispatched():
+    """Dispatch must not require the attribute to exist.
+
+    The default lives on ``Command``, but plugin and test commands reach the
+    registry without inheriting it.  Reading the attribute directly made
+    ``dispatching_arguments`` raise ``AttributeError`` for every one of them.
+    """
+
+    class _DuckCommand:
+        name = "duck"
+
+        def __init__(self) -> None:
+            self.received: list[str] | None = None
+
+        async def execute(self, args, agent) -> bool:
+            self.received = list(args)
+            return True
+
+    registry = CommandRegistry()
+    command = _DuckCommand()
+    registry.register(command)
+
+    asyncio.run(registry.execute("duck", ['"hello world"'], object()))
+
+    assert command.received == ["hello world"]
+
+
 # ── the helper's contract ───────────────────────────────────────────────
 
 
