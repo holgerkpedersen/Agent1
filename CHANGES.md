@@ -1,3 +1,29 @@
+## 2026-12-13 - perf(repl): trim redundant prose from the tool schemas and pin the prefill budget
+
+**Change**: the 30 tool schemas serialise to **24,264 → 23,506 chars** (~190 tokens less per request). Removed text that carried no information because it was already present in the same schema: `hue_control.action` re-listed its own six-value `enum` in prose one line below the enum itself; `merge.action` repeated the action list from the tool description; every optional parameter ended in a bare `Optional.` that the parameter's absence from `required` already implies. The `hue_control` description also restated its own parameter list ("List lights, get status, set on/off/brightness/…") and is now two lines. Repaired the pathological `"descr" "iption"` / `"descripti" "on"` string splits on the RGB/HSV/XY channels, which had produced the key `description` only by accident of adjacency.
+
+**Reason**: the schemas are re-sent to the provider on *every* request and this project has no provider-side prompt caching — `llm/prompt_cache.py` is a template store keyed on prompt text, not a KV cache — so the serialised list is a fixed prefill tax paid each turn, competing against a 15k-char history budget while costing more than it.
+
+**Deliberately NOT trimmed**: `run`'s description. It is the only agent-facing documentation of the strict-sandbox rules and the one-full-run pytest gate, so its length buys real safety facts. The same reasoning keeps `jev_decide.strategy` and `speculate.judge` describing what each enum value *means*: a short enum cannot convey that, and the two tools' descriptions were left alone.
+
+**Files**: `agent_core/tool_schemas.py`, `tests/test_tool_schema_budget.py` (new).
+
+**Verification**: `python -m pytest tests/test_tool_schema_budget.py -q` -> **11 passed**. The guard pins the budget *and* the defect class (a parameter description restating its own enum), not just the current byte count, so the waste cannot silently return; it is scoped to `hue_control` because a general "description must not mention its enum" rule would be wrong for the short enums above. Measured live rather than from the commit message: the current list is 23,506 chars over 30 tools, and the same list reconstructed from `a5ea0c1:agent_core/tool_schemas.py` is 24,264.
+
+## 2026-12-13 - feat(repl): a dropped tool result leaves an observation stub in the compaction note
+
+**Change**: `_trim_chat_history` used to discard tool results silently, so a resumed turn lost the action/observation record that justified its next step. A dropped `tool` message is now replaced by a compact stub — tool **name**, original size, and head/tail slices, whitespace-collapsed to one line each — appended to the existing compaction note under a `Dropped tool results` header. Bounded at 12 stubs and 2,000 chars total, newest first, so the note can never grow back into the budget pressure it exists to relieve.
+
+**Reason**: the trim note said *how many* messages were dropped but never *what* they contained, so the model saw a gap in its own trajectory and would either redo work or, worse, assume the output of a tool it could no longer see. Keeping the head and tail is enough to recognise the subject (`path`, a failing test name) and the outcome (totals and error lines sit at the end), and the stub says explicitly that the middle was elided, which invites a re-run instead of a guess.
+
+**Two placement facts that are load-bearing**: the stubs go *before* the `Original task` line, because `_compaction_note_goal` recovers the goal from everything *after* that marker — appending the stubs last would have swallowed the goal into the stub list. And the `tool_call_id -> tool name` index is built from **all** messages, not from the body: a tool result does not carry its own tool name, and the assistant `tool_calls` message that names it is frequently in the prefix the count cap removed.
+
+**Fixed within the same change**: the first version built stubs only from messages dropped by the char-budget walk, but the `_MAX_CHAT_MESSAGES` count cap removes its prefix *before* that walk runs — so the feature was inert on the most common trim path. `dropped_messages` now unions both cut points.
+
+**Files**: `agent_core/history_compaction.py` (`_OBSERVATION_STUB_HEADER`, `_TOOL_STUB_*`, `_tool_call_name_index`, `_tool_result_stub`, `_observation_stubs`, `_observation_stub_block`, `_trim_chat_history`), `tests/test_observation_aware_compaction.py` (new).
+
+**Verification**: `python -m pytest tests/test_observation_aware_compaction.py -q` -> **19 passed**. The suite pins the two placement traps directly (`test_goal_excerpt_stays_last_and_survives_the_stubs`, `test_count_cap_stub_keeps_the_tool_name`) as well as idempotency on an already-trimmed history, `test_trimmed_history_still_fits_the_budget`, and `test_count_cap_note_still_fits_the_count_cap`, so the stubs cannot quietly undo the trim they annotate.
+
 ## 2026-12-04 - test: remove order and timing assumptions from two session/plan tests
 
 **Change**: two test-only fixes, no production code touched.
