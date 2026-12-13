@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Mapping
 
 from agent_core.memory import original_goal_from_block
 
@@ -93,6 +93,29 @@ _HISTORY_TRIM_NOTE = (
 #: lives in the system prompt (ORIGINAL TASK block); this is only a recency
 #: reminder placed near the newest messages, so a short excerpt is enough.
 _HISTORY_TRIM_GOAL_CAP = 300
+
+#: Where the tool-result stubs start inside a compaction note.  Stubs sit
+#: BEFORE the ``Original task`` line on purpose: ``_compaction_note_goal``
+#: splits the note on that marker and takes everything after it, so the goal
+#: excerpt must stay last or it would swallow the stubs.
+_OBSERVATION_STUB_HEADER = (
+    "\nDropped tool results (content truncated — re-run a tool when you need"
+    " the full output):"
+)
+
+#: Per-stub content caps: enough of the head to recognise PATH/subject and
+#: the start of the payload, plus the tail where totals and error lines sit.
+_TOOL_STUB_HEAD_CAP = 200
+_TOOL_STUB_TAIL_CAP = 120
+
+#: At most this many tool results get a content stub (the newest ones — they
+#: are what a resumed turn is most likely to still need); the rest would only
+#: bloat the very note that exists to shrink the context.
+_TOOL_STUB_MAX = 12
+
+#: Total character cap for the whole stub list, so the note can never grow
+#: back into the budget pressure it was created by.
+_TOOL_STUB_TOTAL_CAP = 2000
 
 
 def _drop_orphan_tool_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -346,6 +369,104 @@ def _first_user_message_text(
     return ""
 
 
+def _tool_call_name_index(messages: list[dict[str, Any]]) -> dict[str, str]:
+    """Map ``tool_call_id`` -> tool function name (first match wins).
+
+    Tool result messages do not carry the tool name, so the stub needs the
+    assistant ``tool_calls`` batch to say WHICH tool produced a dropped result.
+    An id whose call is absent maps to ``""`` — the stub then reports the id
+    only rather than inventing a name.
+    """
+    index: dict[str, str] = {}
+    for m in messages:
+        for tc in m.get("tool_calls") or []:
+            if not isinstance(tc, dict):
+                continue
+            tc_id = str(tc.get("id") or "")
+            if not tc_id or tc_id in index:
+                continue
+            func = tc.get("function") or {}
+            index[tc_id] = str(func.get("name") or "")
+    return index
+
+
+def _tool_result_stub(m: dict[str, Any], name: str) -> dict[str, Any]:
+    """A compact stand-in for a dropped tool result message.
+
+    Keeps what makes the observation useful after compaction — the call id
+    (still answered, so gateways accept it), the tool NAME, the first and last
+    slice of the result, and its original size.  Everything between the head
+    and the tail is lost, and the stub says so, so the model re-runs the tool
+    instead of assuming it has the full output.
+    """
+    content = str(m.get("content") or "")
+    size = len(content)
+    total_cap = _TOOL_STUB_HEAD_CAP + _TOOL_STUB_TAIL_CAP
+    if size <= total_cap:
+        return {**m, "content": content}
+    head_raw = content[:_TOOL_STUB_HEAD_CAP]
+    tail_raw = content[-_TOOL_STUB_TAIL_CAP:]
+    elided = size - len(head_raw) - len(tail_raw)
+    # Collapse runs of whitespace: a multi-line file head would otherwise
+    # explode the note into one bullet per source line, which is bigger than
+    # the single line it is supposed to replace.
+    head = " ".join(head_raw.split())
+    tail = " ".join(tail_raw.split())
+    label = name or "tool"
+    stub = (
+        f"[tool result elided by compaction] {label} returned {size} chars; "
+        f"{elided} chars elided.\nhead: {head}\n...\ntail: {tail}"
+    )
+    return {**m, "content": stub}
+
+
+def _observation_stubs(
+    messages: list[dict[str, Any]],
+    name_index: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """Return ``tool`` messages of *messages* turned into compact stubs.
+
+    The NEWEST dropped results are kept (they are the ones a resumed turn
+    still needs) and the total size is capped by
+    :data:`_TOOL_STUB_TOTAL_CAP`.  A message that is already small enough to
+    survive :func:`_tool_result_stub` unchanged is skipped — it cost nothing
+    to drop and adding it would only pad the note.
+    """
+    results = [m for m in messages if m.get("role") == "tool"]
+    if not results:
+        return []
+    stubs: list[dict[str, Any]] = []
+    budget = _TOOL_STUB_TOTAL_CAP
+    for m in reversed(results):
+        if len(stubs) >= _TOOL_STUB_MAX:
+            break
+        raw = str(m.get("content") or "")
+        if len(raw) <= _TOOL_STUB_HEAD_CAP + _TOOL_STUB_TAIL_CAP:
+            continue
+        name = name_index.get(str(m.get("tool_call_id") or ""), "")
+        stub = _tool_result_stub(m, name)
+        slot = len(str(stub.get("content") or ""))
+        if slot > budget:
+            continue
+        budget -= slot
+        stubs.append(stub)
+    stubs.reverse()  # back to chronological order
+    return stubs
+
+
+def _observation_stub_block(stubs: list[dict[str, Any]]) -> str:
+    """Render *stubs* as the block appended to a compaction note."""
+    if not stubs:
+        return ""
+    lines = [_OBSERVATION_STUB_HEADER]
+    for stub in stubs:
+        body = str(stub.get("content") or "")
+        # Indent continuation lines so the bullet stays one list item even
+        # when the stub spans head/elision/tail lines.
+        lines.append("- " + body.replace("\n", "\n  "))
+    return "\n".join(lines)
+
+
 def _trim_chat_history(
     messages: list[dict[str, Any]],
     goal: str | None = None,
@@ -375,9 +496,21 @@ def _trim_chat_history(
     reject those orphans with HTTP 400.  The reverse case — an assistant
     ``tool_calls`` message whose results were dropped — is repaired by
     :func:`_repair_unanswered_tool_calls`.
+
+    Dropping is not silent any more: a dropped ``tool`` result is replaced by
+    a compact stub (tool name, original size, head/tail slices) carried by the
+    compaction note, so the action/observation record survives the cut instead
+    of vanishing.  The stubs sit BEFORE the ``Original task`` line because
+    :func:`_compaction_note_goal` recovers the goal from everything after that
+    marker.
     """
     messages = _drop_orphan_tool_messages(messages)
     count_dropped = 0
+    #: Messages the COUNT cap removed.  They are gone from ``body`` before the
+    #: char walk even starts, so they must be remembered separately — the
+    #: count cap is the most common trim path, and its dropped tool results
+    #: are exactly the ones that used to vanish without a trace.
+    count_dropped_messages: list[dict[str, Any]] = []
     if len(messages) <= _MAX_CHAT_MESSAGES:
         head = messages[:1]
         body = list(messages[1:])
@@ -385,6 +518,7 @@ def _trim_chat_history(
         head = messages[:1]
         body = list(messages[-(_MAX_CHAT_MESSAGES - 1) :])
         count_dropped = (len(messages) - 1) - len(body)
+        count_dropped_messages = list(messages[1 : 1 + count_dropped])
 
     # Strip large tool-call arguments from assistant messages in the body:
     # the LLM only needs to know WHICH tool was called, not the full payload
@@ -401,6 +535,7 @@ def _trim_chat_history(
     if total <= _HISTORY_CHAR_BUDGET:
         trimmed = body
         dropped = count_dropped
+        dropped_messages: list[dict[str, Any]] = list(count_dropped_messages)
     else:
         keep_from = 0
         running = total
@@ -420,10 +555,27 @@ def _trim_chat_history(
                 keep_from = i + 1
         trimmed = body[keep_from:]
         dropped = count_dropped + keep_from
+        # Both cut points contribute: the count cap dropped a PREFIX of the
+        # original list, the char walk drops a further prefix of ``body``.
+        dropped_messages = list(count_dropped_messages) + body[:keep_from]
     if not dropped:
         return _repair_unanswered_tool_calls(_drop_orphan_tool_messages(head + body))
     note_content = _HISTORY_TRIM_NOTE.format(dropped=dropped)
+    # Observation-aware compaction: a dropped tool result is replaced by a
+    # short stub (tool name, original size, head and tail) appended to the
+    # note, so the action/observation record survives the trim instead of
+    # vanishing.  The stubs go BEFORE the goal line (see
+    # _OBSERVATION_STUB_HEADER).
+    # Indexed from ALL messages, not just the body: the assistant tool_calls
+    # message that names a dropped result may itself be in the count-dropped
+    # prefix, and a stub that lost its name is far less useful than one that
+    # kept it.
+    name_index = _tool_call_name_index(messages)
+    note_content += _observation_stub_block(
+        _observation_stubs(dropped_messages, name_index)
+    )
     goal_text = " ".join(str(goal).split()) if goal else ""
+
     if goal_text:
         excerpt = goal_text[:_HISTORY_TRIM_GOAL_CAP]
         if len(goal_text) > _HISTORY_TRIM_GOAL_CAP:

@@ -8096,5 +8096,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "390",
+    "date": "2026-12-13T18:29:46+00:00",
+    "title": "Change agent_core/history_compaction.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\history_compaction.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/history_compaction.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/history_compaction.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "391",
+    "date": "2026-12-13T18:30:29+00:00",
+    "title": "Change tests/test_observation_aware_compaction.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_observation_aware_compaction.py (8436 bytes) [verify] py_compile ✓ [verify] ruff style 2 (advisory - do not edit again just for formatting): test_observation_aware_com",
+    "decision": "write modified tests/test_observation_aware_compaction.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_observation_aware_compaction.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
