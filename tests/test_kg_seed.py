@@ -810,6 +810,32 @@ class SeedPromptBudgetTests(unittest.TestCase):
             f"{seed_kg.MAX_KG_BLOCK_LINES} lines",
         )
 
+    def test_seed_leaves_headroom_for_a_hand_added_entry(self):
+        """Fitting the caps is not enough: the seed must leave room to grow.
+
+        Regression: the curated seed rendered exactly 6000/6000 chars and
+        39/40 lines.  Every "does the seed fit" test passed, yet the very first
+        ``kg add`` of a session pushed an entry past the cap and the renderer
+        dropped it — so the model forgot what it had just recorded.  A seed at
+        100% capacity is a full disk: assert the worst-case entry still fits.
+        """
+        widest = dict(seed_kg.build_seed())
+        widest["facts"] = dict(widest.get("facts", {}))
+        # The widest single line the prompt will ever render for one entry.
+        room = seed_kg.MAX_KG_ENTRY_CHARS - len("facts/hand-added: ")
+        widest["facts"]["hand-added"] = "x" * max(room, 1)
+
+        total, fits = seed_kg.budget_report(widest)
+        self.assertTrue(
+            fits,
+            "the seed uses every char/line of the block budget, so a session's "
+            f"first 'kg add' is dropped from the prompt (seed + one max-width "
+            f"entry renders {total} chars / {seed_kg.entry_count(widest)} lines "
+            f"against caps of {seed_kg.MAX_KG_BLOCK_CHARS} / "
+            f"{seed_kg.MAX_KG_BLOCK_LINES}); shorten values in "
+            "scripts/seed_kg.py",
+        )
+
 
 class PersistedGraphDriftTests(unittest.TestCase):
     """The graph ON DISK must match the seed, not just the seed constant.

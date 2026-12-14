@@ -91,190 +91,185 @@ _BLOCK_OVERHEAD = 470
 # Curated knowledge about Agent1 itself.  Section -> key -> value.
 # Kept to <= MAX_KG_BLOCK_LINES entries in total: one entry is one prompt line.
 SEED: dict[str, dict[str, Any]] = {
+    # Values are prompt text, not documentation: the renderer caps the block at
+    # MAX_KG_BLOCK_CHARS / MAX_KG_BLOCK_LINES and each line at
+    # MAX_KG_ENTRY_CHARS. Keep every value a terse one-liner (long prose belongs
+    # in docs/, with a one-line pointer here) so a session's own `kg add` still
+    # has room to reach the model.
     "facts": {
-        # -- the knowledge graph itself -----------------------------------
+        # -- the knowledge graph itself -------------------------------------
         "kg-command": (
-            "kg (kg_cmd.py) adds/shows/removes _knowledge_graph entries "
-            "{section: {key: {value, ts}}}; each mutation calls "
-            "_save_memory(); context_blocks.py renders it."
+            "kg (kg_cmd.py) add/show/remove _knowledge_graph entries; each "
+            "mutation calls _save_memory()."
         ),
         "clear-command": (
             "clear wipes history, KG, working memory, semantic index, "
-            "files-read and goal; session metadata survives (use 'session')."
+            "files-read and goal; session metadata survives."
         ),
         # -- memory & persistence ------------------------------------------
         "memory-store": (
-            "MemoryStore (memory/memory_store.py) is a thread-safe cache over "
-            "SQLiteStorage; embedding cache keyed per entry TEXT."
+            "MemoryStore is a thread-safe cache over SQLiteStorage; the embedding "
+            "cache is keyed per entry TEXT."
         ),
         "semantic-memory-loop": (
-            "memory/distill.py record_turn writes a ledger entry per turn; "
-            "memory/scoring.rank_memories ranks it (fail-open); "
-            "memory/types.semantic_memory_block reads it."
+            "distill.record_turn logs a ledger entry per turn; scoring.rank_memories "
+            "ranks it (fail-open); types.semantic_memory_block renders it."
         ),
-        # -- REPL & command registry ----------------------------------------
+        # -- REPL & command registry ---------------------------------------
         "command-registry": (
-            "CommandRegistry (commands/registry.py) is the dispatch core; "
-            "interactive._register_commands is the single registration point."
+            "registry.py dispatches; interactive._register_commands is the one "
+            "registration point."
         ),
-        # -- tool loop & turn loop -------------------------------------------
+        # -- tool loop & turn loop ------------------------------------------
         "tool-loop": (
-            "ToolLoopRunner (llm/tool_loop.py) runs the LLM<->tool loop (max "
-            "150 iterations) with in-loop compaction and a forced final answer."
+            "ToolLoopRunner (tool_loop.py) runs the LLM<->tool loop (max 150 "
+            "iterations) with in-loop compaction and a forced final answer."
         ),
         "turn-loop": (
-            "turn_loop.py _run_chained_tool_loop runs one REPL turn; "
-            "_finish_turn records it; check_stale_files tracks on-disk changes."
+            "turn_loop.py runs one REPL turn (chained tool loop, failover, "
+            "_finish_turn outcome, stale files)."
         ),
         "dashboard-chat": (
-            "AgentTurnRunner (chat_api.py) runs /chat via chat_nlp; slash.py "
-            "serves /commands offline; monitoring/dashboard_api.py serves "
-            "chat.html, wired by agent_dashboard.py."
+            "chat_api.AgentTurnRunner runs /chat via chat_nlp; slash.py serves "
+            "/commands offline; the page is chat.html."
         ),
         "model-picker": (
             "model_catalog.py is the ONE catalogue for the REPL 'model' and the "
-            "dashboard /model; a blank '/' is the no-LLM command menu."
+            "dashboard /model."
         ),
-        # -- modes -------------------------------------------------------------
+        # -- modes ----------------------------------------------------------
         "plan-mode": (
-            "modes.py is_plan_mode/filter_tool_schemas/check_tool_allowed gate "
-            "plan mode: mutating tools blocked, read-only allowed."
+            "modes.py gates plan mode: mutating tools blocked, read-only "
+            "allowed."
         ),
-        # -- parallel & subagents -----------------------------------------------
+        # -- parallel & subagents -------------------------------------------
         "parallel-delegate": (
-            "llm/parallel.py + llm/tool_reply.py do parallel delegation; "
-            "subagent.py + subagent_roles.py hold the sub-agent machinery."
+            "parallel.py + tool_reply.py do parallel delegation; subagent.py + "
+            "subagent_roles.py hold the machinery."
         ),
-        # -- autonomous decisions -----------------------------------------------
+        # -- autonomous decisions -------------------------------------------
         "decision-ledger": (
             "decisions.py records/searches/resolves .decisions.json; "
-            "discrepancy.py checks compliance; decision_improvement.py proposes; "
-            "decisions_index.py reads."
+            "discrepancy.py checks; decisions_index.py reads; "
+            "decision_collector re-reads a turn's choices."
         ),
-        # -- jev decision engine -------------------------------------------------
+        # -- jev decision engine --------------------------------------------
         "jev-engine": (
-            "jev_engine.py answers typed yesno/choice/score questions with "
-            "probabilities on a small model; jev_strategy.py adds "
-            "cascade/triage/verify."
+            "jev_engine.py: typed yesno/choice/score probabilities on a small "
+            "model; jev_strategy.py adds cascade/triage/verify."
         ),
-        # -- sessions ------------------------------------------------------------
+        # -- sessions -------------------------------------------------------
         "session-isolation": (
-            "session/ holds identities, the metadata store, workspace locks and "
-            "parse_and_activate; each session owns its memory and history paths."
+            "session/: identities, metadata store, workspace locks, "
+            "parse_and_activate; each session owns its memory paths."
         ),
-        # -- skills --------------------------------------------------------------
+        # -- skills ---------------------------------------------------------
         "skills": (
-            "skills.py loads on-demand SKILL.md bodies and injects a hint "
-            "block; read_skill NLP tool returns it."
+            "skills.py loads SKILL.md bodies on demand into a hint block; the "
+            "read_skill tool returns one."
         ),
-        # -- kanban bridge -------------------------------------------------------
+        # -- kanban bridge --------------------------------------------------
         "kanban-bridge": (
-            "commands/kanban_cmd.py works a card across both repos and the "
-            "card<->issue keys; issue_router.py routes issues back to the board. "
-            "Detail: docs/kanban-notes.md."
+            "kanban_cmd.py works a card across both repos and card<->issue "
+            "keys; docs/kanban-notes.md."
         ),
-        # -- reply-language policy ------------------------------------------------
+        # -- reply-language policy ------------------------------------------
         "reply-language": (
-            "language.py owns answer-language selection via "
-            "detect_language/language_directive/language_block; "
-            "override_language honours a setting."
+            "language.py detect_language/language_directive set the answer "
+            "language; override_language overrides it."
         ),
-        # -- implement filename safety ---------------------------------------------
+        # -- implement filename safety --------------------------------------
         "implement-safety": (
-            "commands/implement_safety.py _is_dangerous_filename/"
-            "_shadowing_stdlib_dir/_find_safe_subpackage stop writes that "
-            "shadow stdlib or escape the package."
+            "implement_safety.py stops writes that shadow the stdlib or escape "
+            "the package."
         ),
-        # -- real-change detection ------------------------------------------------
+        # -- real-change detection ------------------------------------------
         "pytest-gate": (
-            "pytest_gate.py is_scratch_path + FullRunGate + "
-            "full_suite_timeout decide real changes, scale the budget."
+            "pytest_gate.py: is_scratch_path + FullRunGate decide real changes "
+            "and scale the suite budget."
+        ),
+        # -- commit hygiene -------------------------------------------------
+        "commit-policy-types": (
+            "commit_policy takes chore/docs/feat/fix/refactor/test; an unknown "
+            "type like 'perf' only WARNS and the commit lands."
+        ),
+        # -- prompt cost ----------------------------------------------------
+        "tool-schema-prefill-cost": (
+            "Tool schemas are re-sent every request (no KV cache), a fixed "
+            "prefill tax: trim redundancy only; guarded by "
+            "tests/test_tool_schema_budget.py."
         ),
     },
     "files": {
         "agent_core/agent.py": (
-            "AgentCore (~464): state stores (~522: _knowledge_graph, "
-            "_working_memory), tool-call execution, chat_nlp (~1372); "
-            "Agent = AgentCore (~1881)."
-        ),
-        "agent_core/decision_collector.py": (
-            "DecisionCollector.collect_turn_decisions re-reads a turn's "
-            "choices (read-only); aggregate_periodic folds the ledgers into "
-            "counts."
+            "AgentCore (~464): state stores (~522), tool execution, chat_nlp "
+            "(~1372); Agent = AgentCore (~1881)."
         ),
         "agent_core/rich_render.py": (
-            "render_markdown() previews LLM markdown via rich; falls back to "
-            "plain print when rich is missing (HAS_RICH)."
+            "render_markdown() previews LLM markdown via rich; plain print "
+            "without rich."
         ),
         "agent_core/file_searcher.py": (
-            "FileSearcher.search(query, path, include) backs the search tool: "
-            "include is an fnmatch glob, path scopes the walk."
+            "FileSearcher.search(query, path, include) backs the search tool; "
+            "include is an fnmatch glob."
         ),
         "agent_core/cli/interactive.py": (
-            "REPL registry + dispatch; registers kg (~306); run_interactive "
-            "(~448) is a module function, not an Agent method."
+            "REPL registry + dispatch; kg registered (~306); run_interactive "
+            "(~448) is module-level."
         ),
         "agent_core/commands/kg_cmd.py": (
             "kg command: add/show/remove over agent._knowledge_graph."
         ),
         "agent_core/memory/persistence.py": (
-            "Memory JSON load/save, clear_history, memory_stats."
+            "Memory load/save (atomic, merges the KG per entry), clear_history, "
+            "memory_stats."
         ),
         "agent_core/turn_loop.py": (
-            "One REPL turn: chained tool loop, failover reporting, _finish_turn "
-            "outcome, stale files."
+            "One REPL turn; _run_chained_tool_loop (~260) returns text, "
+            "messages, error, loop."
         ),
         "agent_core/monitoring/chat_api.py": (
-            "Dashboard chat: AgentTurnRunner -> Agent.chat_nlp; ChatService "
-            "is the LLM-only fallback."
+            "AgentTurnRunner -> Agent.chat_nlp; ChatService is the LLM-only "
+            "fallback."
         ),
         "agent_core/commands/catalog.py": (
-            "command_catalog(registry) turns the live registry into JSON for "
-            "the dashboard slash menu; needs_terminal_input marks "
-            "terminal-only ones."
+            "command_catalog(registry) -> JSON for the dashboard slash menu."
         ),
     },
     "symbols": {
         "run_interactive": (
-            "interactive.py (~448): module-level REPL entry point; NOT an "
-            "Agent method (the class is AgentCore)."
+            "interactive.py (~448): module-level REPL entry point; NOT an Agent "
+            "method."
         ),
         "CommandRegistry.register": (
-            "Registers REPL commands; KGCommand is registered from "
-            "interactive.py (~306)."
+            "Registers REPL commands; KGCommand from interactive.py (~306)."
         ),
         "_save_memory": (
-            "persistence.py (~379): persists atomically; merges the KG per "
-            "entry; an out-of-band prune stays pruned."
+            "persistence.py (~379): atomic save, merges the KG per entry; a "
+            "prune stays pruned."
         ),
         "clear_history": (
-            "persistence.py (~81): clears history, chat, files read, knowledge "
-            "graph, working memory, semantic index; removes state files."
+            "persistence.py (~81): clears every store and removes state files."
         ),
         "memory_stats": (
             "persistence.py (~62): counts every store, "
-            "knowledge_graph_entries and stale_files."
+            "knowledge_graph_entries, stale_files."
         ),
         "ToolLoopRunner.run": (
-            "tool_loop.py (~1080; class ~901): drives messages through "
+            "tool_loop.py (~1080; class ~901): drives messages via "
             "llm_chat_fn/execute_tool_fn until answer or budget."
         ),
         "_run_chained_tool_loop": (
-            "turn_loop.py (~260): async runner for one chained REPL turn; "
-            "returns text, messages, llm error, loop."
+            "turn_loop.py (~260): async runner for one chained REPL turn."
         ),
     },
     "tags": {
-        "memory-subsystem": (
-            "Memory: persistence.py, memory_store.py, types.py "
-            "(StorageBackend/SQLiteStorage)."
-        ),
         # Generated from the live registry at seed time (see
         # _live_repl_command_tag) so the count can never drift from the code.
         "repl-commands": "",
         "llm-subsystem": (
-            "LLM layer: client, engines, providers (lemonade, llama, lmstudio, "
-            "opencode, openrouter), orchestrator, parallel, tool_loop, retry."
+            "client, engines, providers, orchestrator, parallel, tool_loop, "
+            "retry."
         ),
     },
 }
