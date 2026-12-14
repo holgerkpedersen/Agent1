@@ -23,18 +23,63 @@ from agent_core.commands.paste_image_cmd import (
     encode_image_file,
 )
 
-try:
-    import PIL  # noqa: F401
 
-    _HAS_PIL = True
-except ImportError:
-    _HAS_PIL = False
+def _pil_usable() -> bool:
+    """True only when Pillow can actually build an image, not just be imported.
+
+    ``import PIL`` succeeds on a half-installed Pillow: the pure-Python package
+    and the compiled ``_imaging`` extension can come from different versions
+    (two installs on one machine interleaving on ``sys.path``). Importing
+    ``PIL`` then works, but ``Image.new`` raises
+    ``ImportError: The _imaging extension was built for another version ...``.
+    Probing a real operation turns that environmental breakage into a skip
+    with a clear reason instead of an error in the middle of the suite.
+    """
+    try:
+        from PIL import Image
+
+        Image.new("RGB", (1, 1)).tobytes()
+    except Exception:  # noqa: BLE001 - any failure means "not usable here"
+        return False
+    return True
+
+
+_HAS_PIL = _pil_usable()
 
 #: Marker for the tests that genuinely build/decode PNGs via Pillow.
 needs_pil = pytest.mark.skipif(
     not _HAS_PIL,
-    reason="pillow not installed — vision tests need 'pip install -e .[vision]'",
+    reason=(
+        "pillow not installed or unusable — vision tests need "
+        "'pip install -e .[vision]'"
+    ),
 )
+
+
+def test_pil_probe_rejects_a_half_installed_pillow():
+    """The vision gate must SKIP a broken Pillow, never error mid-suite.
+
+    ``import PIL`` succeeds when the pure-Python package and the compiled
+    ``_imaging`` extension come from different Pillow versions (two installs on
+    one machine interleaving on ``sys.path``). A gate that only imports
+    therefore admitted three tests that then errored inside a full run
+    (observed: ``Core version: 13.0.0, Pillow version: 12.3.0``), while the
+    same file passed when run alone.
+
+    The failure is reproduced the way it actually happens: the import works and
+    the FIRST real image operation raises. Stubbing ``sys.modules`` cannot
+    stand in for this — ``from PIL import Image`` returns the attribute already
+    bound on the package and never re-consults ``sys.modules``.
+    """
+    pil_image = pytest.importorskip("PIL.Image")
+
+    def _broken_extension(*_args, **_kwargs):
+        raise ImportError(
+            "The _imaging extension was built for another version of Pillow"
+        )
+
+    with patch.object(pil_image, "new", _broken_extension):
+        assert _pil_usable() is False
 
 
 def _make_png(tmp_path: Path) -> Path:
