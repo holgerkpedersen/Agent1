@@ -253,6 +253,41 @@ class TestOutputConflict:
         b.write_text("y", encoding="utf-8")
         assert not same_file(a, b)
 
+    def test_case_fold_follows_the_filesystem_not_os_normcase(self, tmp_path):
+        """Nothing may assume ``os.path.normcase`` mirrors the FILESYSTEM.
+
+        macOS HFS+/APFS fold case while ``normcase`` is a POSIX no-op, so a
+        string comparison called ``/Users/me/plan.txt`` and ``/USERS/ME/...``
+        different files - and ``output_conflict`` would have let the pipeline
+        overwrite its own input. Identity is decided by probing the filesystem
+        here, so this assertion holds on case-sensitive Linux/Windows-as-is
+        and on case-folding runners alike; the old skipif test hid macOS.
+        """
+        target = tmp_path / "plan.txt"
+        target.write_text("x", encoding="utf-8")
+        upper = Path(str(tmp_path).upper()) / "PLAN.TXT"
+        fs_folds_case = upper.exists()
+        assert same_file(target, upper) == fs_folds_case
+
+    def test_same_file_sees_through_a_hardlink(self, tmp_path):
+        """One file reached by two paths: an inode is stronger than text."""
+        target = tmp_path / "plan.txt"
+        target.write_text("x", encoding="utf-8")
+        link = tmp_path / "plan-link.txt"
+        try:
+            os.link(target, link)
+        except (OSError, AttributeError, NotImplementedError):
+            pytest.skip("filesystem does not support hardlinks")
+        assert same_file(target, link)
+        assert same_file(link, target)
+
+    def test_missing_paths_still_compare_by_normalised_form(self, tmp_path):
+        """A not-yet-written output has no inode; the text rule must remain."""
+        ghost = tmp_path / "ghost.md"
+        assert not ghost.exists()
+        assert same_file(ghost, str(tmp_path) + os.sep + "." + os.sep + "ghost.md")
+        assert not same_file(ghost, tmp_path / "other.md")
+
 
 class TestPlanDoesNotOverwriteItsSource:
     """End-to-end guard on the REAL command path, mirroring the user's session:

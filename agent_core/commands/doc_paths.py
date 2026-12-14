@@ -138,12 +138,26 @@ def find_input(workspace: str | Path, path: str) -> str:
 def same_file(a: str | Path, b: str | Path) -> bool:
     """True when *a* and *b* name the same file on disk (case/sep-insensitive).
 
-    Compares ``realpath`` results, so ``C:\\x\\plan.txt`` and ``c:/x/./plan.txt``
-    match.  A non-existent path still compares by its normalised absolute form
-    (``realpath`` does not require the file to exist).
+    Existing paths are compared by *identity* (device + inode / file index),
+    which is what catches a case-only difference on a case-INSENSITIVE POSIX
+    filesystem: macOS HFS+/APFS fold case, yet ``os.path.normcase`` is a no-op
+    there and ``realpath`` does not case-fold either, so a string comparison
+    reported ``/Users/me/Plan.txt`` and ``/users/me/plan.txt`` as different
+    files — and ``output_conflict`` would have let the pipeline overwrite its
+    own input.  Identity also sees through a hardlink, which a text comparison
+    never could.
+
+    A non-existent path (or one the OS refuses to stat) falls back to its
+    normalised absolute form, so ``C:\\x\\plan.txt`` and ``c:/x/./plan.txt``
+    still match before the file exists — the contract ``output_conflict``
+    relies on when it checks a not-yet-written output.
     """
     if not a or not b:
         return False
+    try:
+        return os.path.samefile(str(a), str(b))
+    except (OSError, ValueError):
+        pass
     return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(
         os.path.realpath(str(b))
     )
