@@ -215,7 +215,7 @@ SEED: dict[str, dict[str, Any]] = {
         ),
         "agent_core/cli/interactive.py": (
             "REPL registry + dispatch; kg registered (~306); run_interactive "
-            "(~448) is module-level."
+            "(~473) is module-level."
         ),
         "agent_core/commands/kg_cmd.py": (
             "kg command: add/show/remove over agent._knowledge_graph."
@@ -238,7 +238,7 @@ SEED: dict[str, dict[str, Any]] = {
     },
     "symbols": {
         "run_interactive": (
-            "interactive.py (~448): module-level REPL entry point; NOT an Agent "
+            "interactive.py (~473): module-level REPL entry point; NOT an Agent "
             "method."
         ),
         "CommandRegistry.register": (

@@ -331,6 +331,31 @@ def _build_registry() -> CommandRegistry:
     return registry
 
 
+def resolve_repl_command(token: str, names: Any) -> str:
+    """The registry name a typed first token dispatches to.
+
+    The dashboard chat page takes commands as ``/model list`` and the REPL takes
+    them as ``model list``.  A user who has just come from the page routinely
+    types the slash form, and before this the token ``/help`` simply was not a
+    registered name: the line fell through to the LLM as a chat message, so the
+    command menu never appeared and the model got asked to role-play a
+    terminal.  Dropping ONE leading slash recovers the command.
+
+    Only a slash whose stripped form is actually registered is dropped, so an
+    ordinary message that happens to start with a path (``/tmp/x.md is empty``)
+    still reaches the model instead of being swallowed as an unknown command.
+    """
+    name = (token or "").lower()
+    if name in names:
+        return name
+    stripped = name.lstrip("/")
+    # ``/`` and ``//`` alone carry no command; a bare ``/`` stays the
+    # dashboard's autocomplete affordance, not a dispatch.
+    if stripped and stripped in names:
+        return stripped
+    return name
+
+
 def _commands_hint(count: int) -> str:
     """One-line banner entry point for the command list.
 
@@ -566,7 +591,7 @@ async def run_interactive() -> None:
                 parts = shlex.split(user_input, posix=False)
             except ValueError:
                 parts = user_input.split(maxsplit=20)
-            command = parts[0].lower()
+            command = resolve_repl_command(parts[0], registry.names())
             if command in registry.names():
                 import time as _time
 
