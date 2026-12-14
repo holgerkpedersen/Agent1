@@ -132,9 +132,24 @@ _FILE_SUFFIXES: frozenset[str] = frozenset(
 )
 
 
+def _strip_bom(subject: str) -> str:
+    """Drop a leading UTF-8 BOM from *subject*.
+
+    A BOM is an encoding artefact, not something the author typed, but it is
+    not whitespace to ``str.strip`` either, so it survived every normalisation
+    step.  Sitting before the type prefix it stopped ``_SUBJECT_RE`` matching,
+    which turned a good subject vacuous -- a BLOCKING error rather than the
+    advisory warning it should have been -- and it inflated the length gates by
+    one column.  ``git commit -F``, PowerShell ``>`` redirection and
+    ``Set-Content -Encoding utf8`` all write a BOM, and the hook decodes with
+    ``errors="replace"``, so it reaches this module intact.
+    """
+    return subject.lstrip("\ufeff")
+
+
 def _normalize(subject: str) -> str:
     """Lowercase, strip, and drop trailing sentence punctuation."""
-    return subject.strip().strip(".").strip().casefold()
+    return _strip_bom(subject).strip().strip(".").strip().casefold()
 
 
 def is_placeholder_subject(subject: str) -> bool:
@@ -176,7 +191,7 @@ class SubjectResult:
 def validate_subject(subject: str) -> SubjectResult:
     """Check a single-line commit subject (the first line of the message)."""
     result = SubjectResult(subject=subject)
-    text = subject.strip()
+    text = _strip_bom(subject).strip()
     if not text:
         result.errors.append("commit message subject is empty")
         return result
@@ -271,7 +286,7 @@ def check_message(message: str) -> MessageReport:
     subject = next((line for line in lines if line.strip()), "")
     result = validate_subject(subject)
     return MessageReport(
-        subject=subject.strip(),
+        subject=_strip_bom(subject).strip(),
         errors=list(result.errors),
         warnings=list(result.warnings),
     )

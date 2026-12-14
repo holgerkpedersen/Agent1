@@ -514,6 +514,17 @@ into `implement <tasks> <analysis> <plan> <entities> --workspace . --modify`
   are **errors** and block the commit; format deviations (no type prefix,
   unknown type, trailing period, >88 chars) are **warnings** and never block
   you. Covered by `tests/test_commit_policy.py`.
+- **A UTF-8 BOM in the message file is stripped, never counted.**
+  `_strip_bom` removes a leading U+FEFF in `check_message`/`validate_subject`
+  before any check runs. `git commit -F`, PowerShell `>` redirection and
+  `Set-Content -Encoding utf8` all write one; the hook decodes with
+  `errors="replace"`, so the BOM arrived as a real character and — sitting
+  before the type prefix — stopped the prefix regex matching. That turned a
+  perfectly good `fix: …` subject into a **blocking** "vacuous subject" error
+  and inflated the length gates by one column. Regression tests:
+  `TestCheckMessage::test_utf8_bom_does_not_hide_the_type_prefix`,
+  `::test_bom_does_not_rescue_a_genuinely_vacuous_subject`,
+  `::test_bom_still_measures_the_real_subject_length`.
 - **Hooks must stay Windows-portable.** They start with `#!/bin/sh` plus a
   one-line sh/Python polyglot (`exec python3` falling back to `python`), never
   a bare `#!/usr/bin/env python3`: Windows has no `python3`, so git would fall

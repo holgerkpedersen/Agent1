@@ -219,6 +219,32 @@ class TestCheckMessage:
     def test_clean_report_renders_nothing(self) -> None:
         assert check_message("fix: a good subject\n\nbody\n").render() == ""
 
+    def test_utf8_bom_does_not_hide_the_type_prefix(self) -> None:
+        """Regression: a BOM defeated the prefix regex and BLOCKED the commit.
+
+        ``git commit -F file`` and Windows editors (``Set-Content -Encoding
+        utf8``, PowerShell ``>``) write a UTF-8 BOM.  The hook already decoded
+        with ``errors="replace"``, so the BOM survived as U+FEFF and, sitting
+        before the type, made ``_SUBJECT_RE`` see no prefix -- which turned a
+        perfectly good subject vacuous and *errored* instead of merely warning.
+        """
+        report = check_message("\ufefffix: keep the type prefix visible\n")
+        assert report.errors == []
+        assert report.warnings == []
+
+    def test_bom_does_not_rescue_a_genuinely_vacuous_subject(self) -> None:
+        # The BOM must be stripped as noise, never treated as content that
+        # makes "commit changes" look informative.
+        assert validate_subject("\ufeffcommit changes").errors
+        assert is_placeholder_subject("\ufeffcommit changes") is True
+
+    def test_bom_still_measures_the_real_subject_length(self) -> None:
+        # An invisible character must not count toward the length gates.
+        report = check_message("\ufefffix: " + "x" * SOFT_MAX_LEN + "\n")
+        assert report.errors == []
+        assert report.warnings == [f"subject is {len('fix: ') + SOFT_MAX_LEN} "
+                                   f"characters; prefer {SOFT_MAX_LEN} or fewer"]
+
 
 class TestCommitMsgHookEndToEnd:
     """The hook itself, run as git runs it, on a real throwaway repo."""
