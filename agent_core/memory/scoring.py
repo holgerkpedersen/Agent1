@@ -101,13 +101,25 @@ def _parse_timestamp(value: Any) -> datetime | None:
         return None
 
 
-def recency_score(created_at: Any, *, now: datetime | None = None) -> float:
+def recency_score(
+    created_at: Any, *, now: datetime | None = None, last_used_at: Any = None
+) -> float:
     """Freshness of an entry in ``[0, 1]`` — ``0.5 ** (age_days / 7)``.
 
     Future timestamps (clock skew) score ``1.0``; an unparseable or missing
     timestamp scores :data:`UNKNOWN_RECENCY` rather than ``0.0``, so an older
     ledger written before timestamps existed is not buried outright.
+
+    *last_used_at* is the reinforcement signal (Oblivion, arXiv 2604.00131):
+    when the entry was reused after creation, its age is measured from the
+    LAST use instead of creation, so a fact that keeps being re-stated does
+    not decay away.  The later of the two stamps wins; an unparseable
+    ``last_used_at`` falls back to *created_at* alone.
     """
+    created = _parse_timestamp(created_at)
+    used = _parse_timestamp(last_used_at)
+    if used is not None and (created is None or used > created):
+        created_at = last_used_at
     stamp = _parse_timestamp(created_at)
     if stamp is None:
         return UNKNOWN_RECENCY
@@ -222,6 +234,15 @@ def _entry_created_at(entry: Any) -> Any:
     return None
 
 
+def _entry_last_used_at(entry: Any) -> Any:
+    """The entry's reuse stamp (``metadata.last_used_at``), or ``None``."""
+    if isinstance(entry, Mapping):
+        metadata = entry.get("metadata")
+        if isinstance(metadata, Mapping):
+            return metadata.get("last_used_at")
+    return None
+
+
 def rank_memories(
     memories: Sequence[Any] | None,
     query: str | None = None,
@@ -273,7 +294,11 @@ def rank_memories(
         score = fuse(
             relevance,
             goal_alignment(text, goal),
-            recency_score(_entry_created_at(entry), now=now),
+            recency_score(
+                _entry_created_at(entry),
+                now=now,
+                last_used_at=_entry_last_used_at(entry),
+            ),
             importance_of(entry),
         )
         scored.append((score, text, {"metadata": metadata, "similarity_score": score}))

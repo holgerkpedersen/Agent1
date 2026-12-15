@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence
 
 import numpy as np
 
+from .scoring import rank_memories
+
 logger = logging.getLogger(__name__)
 
 
@@ -474,8 +476,12 @@ def save_semantic_memory(
                     }
                 }
             )
-    if max_entries > 0:
-        entries = entries[:max_entries]
+    if max_entries > 0 and len(entries) > max_entries:
+        # Prune by fused score (recency + importance), not file order — the
+        # same rule ``consolidate`` applies, so a save that overflows drops
+        # the stalest, least important lines instead of whichever came last.
+        ranked = rank_memories(entries, k=max_entries)
+        entries = [{"metadata": item["metadata"]} for item in ranked]
     path = _semantic_memory_path(workspace)
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     try:
