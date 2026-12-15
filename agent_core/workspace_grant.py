@@ -102,6 +102,11 @@ def canonical(path: str) -> str:
     Case folding is what makes ``C:\\Dev\\Kanban`` and ``c:\\dev\\kanban`` the
     same workspace on Windows; ``realpath`` is what stops a symlink or a
     ``..`` from claiming containment it does not have.
+
+    It is a *comparison form for spelling a path*, not an answer to "is this
+    the same directory": ``normcase`` is a no-op on POSIX, so it cannot know
+    that a mount folds case.  Decisions that must be right ask the filesystem
+    through :func:`same_directory` instead.
     """
     try:
         expanded = os.path.expanduser(str(path or "").strip().strip("'\""))
@@ -112,18 +117,49 @@ def canonical(path: str) -> str:
         return ""
 
 
+def same_directory(a: str, b: str) -> bool:
+    """True when *a* and *b* name the same directory on disk.
+
+    Asked of the filesystem (``os.path.samefile`` -> device + inode / file
+    index) rather than of the path strings, because ``os.path.normcase`` is a
+    documented no-op on POSIX and therefore says nothing about whether the
+    mount folds case: macOS HFS+/APFS do, Linux does not.  So ``/Volumes/x/Run``
+    and ``/Volumes/x/run`` (or a bind mount, or a link spelled another way)
+    are one directory that the string form called two.
+
+    Falls back to the comparison form when either path does not exist, which
+    is the case ``is_under`` needs for a grant target that was typed but not
+    yet created.
+    """
+    left, right = canonical(a), canonical(b)
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    try:
+        return os.path.samefile(str(a).strip("'\"") if a else "", str(b).strip("'\""))
+    except (OSError, ValueError):
+        # Not an error: an absent path (or a file where a directory was
+        # expected) simply cannot be identified, so the string answer stands.
+        return False
+
+
 def is_under(path: str, root: str) -> bool:
     """True when *path* is *root* or lives inside it.
 
-    Prefix matching runs on the canonical forms with an explicit separator, so
-    ``C:\\Dev\\Agent1`` never "contains" ``C:\\Dev\\Agent1x`` — the classic
+    Two questions, in this order.  First, is it the SAME directory — decided by
+    file identity (``same_directory``), so a mount whose case folding differs
+    from ``os.path.normcase``'s guess, a bind mount or an alias cannot make one
+    directory look like a different one.  Then, is it strictly inside — prefix
+    matching on the canonical forms with an explicit separator, so
+    ``C:\\Dev\\Agent1`` never "contains" ``C:\\Dev\\Agent1x``: the classic
     sandbox bypass a naive ``startswith`` lets through.
     """
     candidate = canonical(path)
     boundary = canonical(root)
     if not candidate or not boundary:
         return False
-    if candidate == boundary:
+    if same_directory(path, root):
         return True
     return candidate.startswith(boundary.rstrip("\\/") + os.sep)
 
@@ -156,7 +192,7 @@ def covered_by_any(path: str, roots: Iterable[str]) -> bool:
         boundary = canonical(root)
         if not boundary:
             continue
-        if candidate == boundary or candidate.startswith(
+        if same_directory(path, root) or candidate.startswith(
             boundary.rstrip("\\/") + os.sep
         ):
             return True

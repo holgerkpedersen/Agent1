@@ -108,6 +108,59 @@ def test_covered_by_any_allows_the_parent_of_the_root(other_repo) -> None:
     assert wg.covered_by_any(os.path.dirname(other_repo), [other_repo]) is True
 
 
+def test_same_directory_asks_the_filesystem_not_normcase(tmp_path) -> None:
+    """The grant decision must not run on ``os.path.normcase``'s guess.
+
+    ``normcase`` is a no-op on POSIX, so it cannot know that macOS HFS+/APFS
+    fold case; there the strings differ and the directory is one and the same.
+    A link has to be one directory on EVERY host, so this asserts identity the
+    way the grant check now does.
+    """
+    target = tmp_path / "Run"
+    target.mkdir()
+    link = tmp_path / "alias"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available on this filesystem")
+    assert wg.same_directory(str(target), str(link)) is True
+    assert wg.canonical(str(target)) != wg.canonical(str(link))
+    # …and it is still a containment decision: the alias stays inside its own
+    # parent, not inside the target's parent's sibling.
+    assert wg.is_granted(str(target), None) is False
+    assert wg.within_any(str(link), [str(target)]) is True
+
+
+def test_is_under_trusts_file_identity_over_the_path_spelling(
+    tmp_path, monkeypatch
+) -> None:
+    """The containment check must CONSULT the filesystem, not only the strings.
+
+    ``canonical()`` spells these two roots apart; a filesystem that identifies
+    them as one directory (case-folding mount, junction, bind mount) is the
+    truth the sandbox has to follow, or a grant covers a path the OS says is
+    something else.  The identity answer is stubbed so the wiring is checked on
+    every host, including the ones where creating such a link needs privileges.
+    """
+    left = tmp_path / "Run"
+    right = tmp_path / "Other"
+    left.mkdir()
+    right.mkdir()
+    assert wg.canonical(str(left)) != wg.canonical(str(right))
+    assert wg.is_under(str(left), str(right)) is False
+    monkeypatch.setattr(wg.os.path, "samefile", lambda a, b: True)
+    assert wg.is_under(str(left), str(right)) is True
+    assert wg.covered_by_any(str(left), [str(right)]) is True
+    assert wg.within_any(str(left), [str(right)]) is True
+
+
+def test_a_missing_path_falls_back_to_the_string_form(other_repo) -> None:
+    """A grant target that does not exist yet still compares by spelling."""
+    assert wg.same_directory(other_repo, other_repo + os.sep) is True
+    assert wg.same_directory(other_repo, os.path.join(other_repo, "nope")) is False
+    assert wg.same_directory("", other_repo) is False
+
+
 # ── grant store ─────────────────────────────────────────────────────────────
 
 
