@@ -214,8 +214,8 @@ SEED: dict[str, dict[str, Any]] = {
             "include is an fnmatch glob."
         ),
         "agent_core/cli/interactive.py": (
-            "REPL registry + dispatch; kg registered (~306); run_interactive "
-            "(~473) is module-level."
+            "REPL registry + dispatch; kg registered (~306); _shutdown (~425); "
+            "run_interactive (~490) is module-level."
         ),
         "agent_core/commands/kg_cmd.py": (
             "kg command: add/show/remove over agent._knowledge_graph."
@@ -238,7 +238,7 @@ SEED: dict[str, dict[str, Any]] = {
     },
     "symbols": {
         "run_interactive": (
-            "interactive.py (~473): module-level REPL entry point; NOT an Agent "
+            "interactive.py (~490): module-level REPL entry point; NOT an Agent "
             "method."
         ),
         "CommandRegistry.register": (
@@ -256,7 +256,7 @@ SEED: dict[str, dict[str, Any]] = {
             "knowledge_graph_entries, stale_files."
         ),
         "ToolLoopRunner.run": (
-            "tool_loop.py (~1080; class ~901): drives messages via "
+            "tool_loop.py (~1097; class ~901): drives messages via "
             "llm_chat_fn/execute_tool_fn until answer or budget."
         ),
         "_run_chained_tool_loop": (

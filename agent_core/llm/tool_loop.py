@@ -527,6 +527,20 @@ def _total_chars(messages: list[dict[str, Any]]) -> int:
     return sum(_message_size(m) for m in messages)
 
 
+def _schema_chars(tools: list[dict[str, Any]] | None) -> int:
+    """Character size of the tool schemas sent with every request.
+
+    The schemas are part of the prompt the provider counts against its context
+    window, so the in-run message budget must leave room for them.
+    """
+    if not tools:
+        return 0
+    try:
+        return len(json.dumps(tools, default=str))
+    except Exception:  # pragma: no cover - defensive
+        return len(str(tools))
+
+
 def _summarize_payload(dropped: list[dict[str, Any]]) -> str:
     """Serialise the dropped prefix for the summarizer prompt, bounded.
 
@@ -980,6 +994,9 @@ class ToolLoopRunner:
         self.compact_char_budget = resolved_budget
         #: The extracted context window (tokens), for observability/tests.
         self.context_limit_tokens = context_limit_tokens
+        #: Chars of tool schema re-sent on every call; set by ``run()`` and
+        #: subtracted from the message budget (see ``_schema_chars``).
+        self._schema_reserve = 0
         #: Number of final iterations where the model is warned (and
         #: steered) toward producing a text answer before the cap hits.
         self.deadline_window = max(1, min(deadline_window, max_iterations))
@@ -1150,6 +1167,7 @@ class ToolLoopRunner:
         self._stream_fn = stream_fn
         self._reasoning_summary_fn = reasoning_summary_fn
         self._command_summary_fn = command_summary_fn
+        self._schema_reserve = _schema_chars(tools)
         #: Per-run token totals from provider facts (plan item 14); emitted as
         #: one token_usage event by _emit_loop_end when non-zero.
         self._run_prompt_tokens = 0
@@ -1499,9 +1517,14 @@ class ToolLoopRunner:
             # prompt processing grows linearly with history and eventually trips
             # the LM Studio ``LMSTUDIO_CHAT_TIMEOUT`` socket cap (the disconnect
             # symptom you saw).
+            # The tool schemas are re-sent on every call and count against the
+            # window too, so the message budget is what is left after them.
+            effective_budget = max(
+                4_000, self.compact_char_budget - self._schema_reserve
+            )
             if self.in_loop_compact and (
                 len(current_messages) > self.compact_max_messages
-                or _total_chars(current_messages) > self.compact_char_budget
+                or _total_chars(current_messages) > effective_budget
             ):
                 #: ``None`` = no summary was produced.  Never default this to a
                 #: literal: the note then advertised "working summary: dropped
@@ -1538,7 +1561,7 @@ class ToolLoopRunner:
                 compacted, note = _compact_messages(
                     current_messages,
                     self.compact_max_messages,
-                    self.compact_char_budget,
+                    effective_budget,
                     summary,
                 )
                 if note is not None:
@@ -2480,13 +2503,14 @@ class ToolLoopRunner:
         shrink note is appended to *injected_notes* when given, so the
         run-end strip keeps it out of the persisted history.
         """
+        budget = max(4_000, self.compact_char_budget - self._schema_reserve)
         if (
             len(messages) <= self.compact_max_messages
-            and _total_chars(messages) <= self.compact_char_budget
+            and _total_chars(messages) <= budget
         ):
             return messages
         compacted, note = _compact_messages(
-            messages, self.compact_max_messages, self.compact_char_budget, None
+            messages, self.compact_max_messages, budget, None
         )
         if note and injected_notes is not None and note not in injected_notes:
             injected_notes.append(note)

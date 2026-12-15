@@ -1,167 +1,167 @@
 knowledge graph  (4 sections, 39 entries)
-source: agent_memory.json
+source: C:\Dev\Agent1\agent_memory.json
 
 ► facts  (21)
 ├── kg-command
 │   ├── kg (kg_cmd.py) add/show/remove _knowledge_graph entries;
 │   ├── each mutation calls _save_memory().
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── clear-command
 │   ├── clear wipes history, KG, working memory, semantic index,
 │   ├── files-read and goal; session metadata survives.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── memory-store
 │   ├── MemoryStore is a thread-safe cache over SQLiteStorage; the
 │   ├── embedding cache is keyed per entry TEXT.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── semantic-memory-loop
 │   ├── distill.record_turn logs a ledger entry per turn;
 │   ├── scoring.rank_memories ranks it (fail-open);
 │   ├── types.semantic_memory_block renders it.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── command-registry
 │   ├── registry.py dispatches; interactive._register_commands is
 │   ├── the one registration point.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── tool-loop
 │   ├── ToolLoopRunner (tool_loop.py) runs the LLM<->tool loop (max
 │   ├── 150 iterations) with in-loop compaction and a forced final
 │   ├── answer.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── turn-loop
 │   ├── turn_loop.py runs one REPL turn (chained tool loop,
 │   ├── failover, _finish_turn outcome, stale files).
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── dashboard-chat
 │   ├── chat_api.AgentTurnRunner runs /chat via chat_nlp; slash.py
 │   ├── serves /commands offline; the page is chat.html.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── model-picker
 │   ├── model_catalog.py is the ONE catalogue for the REPL 'model'
 │   ├── and the dashboard /model.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── plan-mode
 │   ├── modes.py gates plan mode: mutating tools blocked, read-only
 │   ├── allowed.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── parallel-delegate
 │   ├── parallel.py + tool_reply.py do parallel delegation;
 │   ├── subagent.py + subagent_roles.py hold the machinery.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── decision-ledger
 │   ├── decisions.py records/searches/resolves .decisions.json;
 │   ├── discrepancy.py checks; decisions_index.py reads;
 │   ├── decision_collector re-reads a turn's choices.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── jev-engine
 │   ├── jev_engine.py: typed yesno/choice/score probabilities on a
 │   ├── small model; jev_strategy.py adds cascade/triage/verify.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── session-isolation
 │   ├── session/: identities, metadata store, workspace locks,
 │   ├── parse_and_activate; each session owns its memory paths.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── skills
 │   ├── skills.py loads SKILL.md bodies on demand into a hint block;
 │   ├── the read_skill tool returns one.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── kanban-bridge
 │   ├── kanban_cmd.py works a card across both repos and
 │   ├── card<->issue keys; docs/kanban-notes.md.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── reply-language
 │   ├── language.py detect_language/language_directive set the
 │   ├── answer language; override_language overrides it.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── implement-safety
 │   ├── implement_safety.py stops writes that shadow the stdlib or
 │   ├── escape the package.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── pytest-gate
 │   ├── pytest_gate.py: is_scratch_path + FullRunGate decide real
 │   ├── changes and scale the suite budget.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── tool-schema-prefill-cost
 │   ├── Tool schemas are re-sent every request (no KV cache), a
 │   ├── fixed prefill tax: trim redundancy only; guarded by
 │   ├── tests/test_tool_schema_budget.py.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 └── commit-policy-types
     ├── commit_policy takes chore/docs/feat/fix/refactor/test; an
     ├── unknown type like 'perf' only WARNS and the commit lands.
-    └── · 2026-12-14T14:16:56+00:00
+    └── · 2026-12-15T18:53:17+00:00
 
 ► files  (9)
 ├── agent_core/agent.py
 │   ├── AgentCore (~464): state stores (~522), tool execution,
 │   ├── chat_nlp (~1372); Agent = AgentCore (~1881).
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/rich_render.py
 │   ├── render_markdown() previews LLM markdown via rich; plain
 │   ├── print without rich.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/file_searcher.py
 │   ├── FileSearcher.search(query, path, include) backs the search
 │   ├── tool; include is an fnmatch glob.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/cli/interactive.py
-│   ├── REPL registry + dispatch; kg registered (~306);
-│   ├── run_interactive (~473) is module-level.
-│   └── · 2026-12-14T14:16:56+00:00
+│   ├── REPL registry + dispatch; kg registered (~306); _shutdown
+│   ├── (~425); run_interactive (~490) is module-level.
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/commands/kg_cmd.py
 │   ├── kg command: add/show/remove over agent._knowledge_graph.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/memory/persistence.py
 │   ├── Memory load/save (atomic, merges the KG per entry),
 │   ├── clear_history, memory_stats.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/turn_loop.py
 │   ├── One REPL turn; _run_chained_tool_loop (~260) returns text,
 │   ├── messages, error, loop.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── agent_core/monitoring/chat_api.py
 │   ├── AgentTurnRunner -> Agent.chat_nlp; ChatService is the
 │   ├── LLM-only fallback.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 └── agent_core/commands/catalog.py
     ├── command_catalog(registry) -> JSON for the dashboard slash
     ├── menu.
-    └── · 2026-12-14T14:16:56+00:00
+    └── · 2026-12-15T18:53:17+00:00
 
 ► tags  (2)
 ├── repl-commands
 │   ├── REPL commands (43); 'help' lists them all.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 └── llm-subsystem
     ├── client, engines, providers, orchestrator, parallel,
     ├── tool_loop, retry.
-    └── · 2026-12-14T14:16:56+00:00
+    └── · 2026-12-15T18:53:17+00:00
 
 ► symbols  (7)
 ├── run_interactive
-│   ├── interactive.py (~473): module-level REPL entry point; NOT an
+│   ├── interactive.py (~490): module-level REPL entry point; NOT an
 │   ├── Agent method.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── CommandRegistry.register
 │   ├── Registers REPL commands; KGCommand from interactive.py
 │   ├── (~306).
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── _save_memory
 │   ├── persistence.py (~379): atomic save, merges the KG per entry;
 │   ├── a prune stays pruned.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── clear_history
 │   ├── persistence.py (~81): clears every store and removes state
 │   ├── files.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── memory_stats
 │   ├── persistence.py (~62): counts every store,
 │   ├── knowledge_graph_entries, stale_files.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 ├── ToolLoopRunner.run
-│   ├── tool_loop.py (~1080; class ~901): drives messages via
+│   ├── tool_loop.py (~1097; class ~901): drives messages via
 │   ├── llm_chat_fn/execute_tool_fn until answer or budget.
-│   └── · 2026-12-14T14:16:56+00:00
+│   └── · 2026-12-15T18:53:17+00:00
 └── _run_chained_tool_loop
     ├── turn_loop.py (~260): async runner for one chained REPL turn.
-    └── · 2026-12-14T14:16:56+00:00
+    └── · 2026-12-15T18:53:17+00:00

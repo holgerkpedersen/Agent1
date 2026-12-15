@@ -362,12 +362,16 @@ class TestSummarizePayloadCap:
         async def execute_tool(name, args):
             return "w" * 40_000
 
+        from agent_core.llm.tool_loop import _schema_chars
+
         runner = ToolLoopRunner(
             max_iterations=10,
             in_loop_compact=True,
             compact_strategy="summarize",
             compact_max_messages=80,
-            compact_char_budget=50_000,
+            # The schemas are reserved out of the budget (see _schema_chars), so
+            # add them back to keep the 50k MESSAGE budget this test relies on.
+            compact_char_budget=50_000 + _schema_chars(list(NLP_TOOL_SCHEMAS)),
         )
         _loop_runner_sync(runner, fake, execute_tool)
         assert summarizer_prompts, "the summarizer must have been invoked"
