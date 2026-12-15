@@ -28,6 +28,23 @@ class TestIsEmojiChar:
     def test_box_drawing_and_arrows_allowed(self, ch):
         assert not tp.is_emoji_char(ch)
 
+    def test_every_box_drawing_char_is_allowed(self):
+        """The whole Box Drawing block is a diagram, never an emoji.
+
+        Regression: the allowlist held only the single-line and double-line
+        parts, so every other stroke in the block (heavy U+250F/U+2513/U+2533,
+        rounded U+256D..U+2570, ...) was category ``So`` and therefore
+        "emoji". The repo-wide audit flagged this module's own docstring and
+        tests/test_help_rich_table.py for drawing a box around test output.
+        """
+        lo, hi = tp.BOX_DRAWING_RANGE
+        flagged = [hex(cp) for cp in range(lo, hi + 1) if tp.is_emoji_char(chr(cp))]
+        assert flagged == [], f"box-drawing code points flagged as emoji: {flagged}"
+
+    def test_rounded_corner_glyph_no_longer_flagged(self):
+        """A drawn box in repo prose must not be an audit finding."""
+        assert tp.scan_text("rich Panel default box: \u256d\u2500\u256e") == []
+
     def test_typography_never_flagged(self):
         for ch in ("\u2014", "\u2264", "é", "\u4e2d", "a", "-", "?"):
             assert not tp.is_emoji_char(ch)

@@ -1,3 +1,15 @@
+## 2026-12-15 - fix(text_policy): allow the whole Box Drawing block, so a drawn box is not an "emoji"
+
+**Change**: `agent_core/text_policy.py` gained `BOX_DRAWING_RANGE = (0x2500, 0x257F)` and `is_emoji_char` now returns False for every code point inside it, checked before the `So` category fallback. `ALLOWED_MONO_CHARS` lost its hand-kept box-drawing entries (single-line, double-line, tees) because the block range covers them; it keeps only the status marks, arrows, triangles and bullets.
+
+**Reason**: the allowlist enumerated box-drawing *parts* instead of the block, so every stroke it omitted fell through to the `So` check and counted as an emoji — the heavy head (U+250F, U+2513, U+2533) and the rounded corners (U+256D..U+2570). The repo-wide audit then failed on `CHANGES.md` and on `tests/test_help_rich_table.py`, both of which only draw a table border in prose. This was already failing before the shutdown refactor: at `HEAD~1` the scanner flagged `CHANGES.md` lines 3, 5, 9 and `tests/test_help_rich_table.py` lines 23, 24, 32, 33. The module's own docstring promises that "box drawing ... are explicitly ALLOWED: they are load-bearing output", so the hand-kept list contradicted the stated contract — the block range makes the contract true by construction instead of by upkeep.
+
+**Also corrected**: `scripts/seed_kg.py` pointed `run_interactive` at `~473`; the real definition is line 490 after the shutdown refactor. Both the `files/agent_core/cli/interactive.py` and `symbols/run_interactive` entries were past the 15-line slack, so `tests/test_kg_seed.py::SeedAccuracyTests::test_line_pointers_stay_near_their_anchors` failed. The `files/` entry now also names `_shutdown (~425)`. `agent_memory.json` was rewritten with `python scripts/seed_kg.py --force`, which the drift test itself prescribes.
+
+**Files**: `agent_core/text_policy.py` (`BOX_DRAWING_RANGE`, `is_emoji_char`, `ALLOWED_MONO_CHARS`), `tests/test_text_policy.py` (2 new tests), `scripts/seed_kg.py` (2 pointers), `agent_memory.json` (re-seeded).
+
+**Verification**: `python -m pytest tests/test_kg_seed.py tests/test_text_policy.py -q --no-cov` -> **88 passed** (was 1 failed, 87 passed). The new `test_every_box_drawing_char_is_allowed` walks all 128 code points of the block and fails with the exact list if any is flagged again; `test_rounded_corner_glyph_no_longer_flagged` pins the prose case. Repo-wide `scan_tree('.')` -> **0 files with emoji findings** (was 2). `tests/test_text_policy.py::TestAuditScriptWiring` -> **3 passed**. Ruff -> `All checks passed!`.
+
 ## 2026-12-15 - fix(repl): give the shutdown sequence ONE owner, so no exit path can skip a step
 
 **Change**: `agent_core/cli/interactive.py` gained `_shutdown(agent)`, which runs the five-step exit sequence in order: `_persist_session_state`, `agent._save_memory()`, `save_meta_policy_weights()`, `_save_line_history(...)`, then `_warn_uncommitted(agent)`. The three exits of the `run_interactive` loop now call it instead of repeating those calls inline: prompt EOF (`user_input is None`, which covers Ctrl+C at the prompt), the `quit`/`exit`/`q` keyword, and the `EOFError` path for a non-tty stdin.

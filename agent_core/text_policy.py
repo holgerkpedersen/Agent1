@@ -37,15 +37,20 @@ _EMOJI_RE = re.compile(
     "[" + "".join(rf"\U0000{lo:04X}-\U0000{hi:04X}" for lo, hi in _EMOJI_RANGES) + "]"
 )
 
+#: The whole Unicode Box Drawing block. Every code point in it is a diagram
+#: stroke, so the block answers the contract above by definition. Allowing the
+#: BLOCK rather than a hand-kept list of parts is the point: the old list held
+#: only the single-line and double-line pieces, so the heavy (U+250F, U+2513,
+#: U+2533) and rounded (U+256D .. U+2570) variants fell through to the So
+#: category check and the repo-wide audit flagged this module's own prose and
+#: tests/test_help_rich_table.py for drawing a box.
+BOX_DRAWING_RANGE: tuple[int, int] = (0x2500, 0x257F)
+
 # Monochrome glyphs this repo deliberately keeps: terminal status marks and
-# box-drawing diagram lines (colors.py constants, verifiers, README trees).
+# flow arrows (colors.py constants, verifiers, README trees).
 # (Characters listed literally below; named here per decision #079.)
 ALLOWED_MONO_CHARS: frozenset[str] = frozenset(
     "\u2713\u2717\u26a0\u00d7"  # check, cross, warning, times
-    "\u2500\u2502\u250c\u2510\u2514\u2518"  # box drawing: single line parts
-    "\u251c\u2524\u252c\u2534\u253c"  # box drawing: tees and crosses
-    "\u2550\u2551\u2554\u2557\u255a\u255d"  # box drawing: double line parts
-    "\u2560\u2563\u2566\u2569\u256c"  # box drawing: double tees/cross
     "\u2190\u2192\u2191\u2193\u25ba\u25c4"  # arrows left/right/up/down
     "\u25b2\u25bc"  # filled triangles up/down
     "\u2022\u00b7"  # bullets
@@ -94,6 +99,10 @@ def is_emoji_char(ch: str) -> bool:
         return False
     cp = ord(ch)
     if cp < 0x80:
+        return False
+    if BOX_DRAWING_RANGE[0] <= cp <= BOX_DRAWING_RANGE[1]:
+        # Box Drawing is a diagram block, not pictographs — checked before the
+        # So fallback, which otherwise claims the heavy/rounded strokes.
         return False
     for lo, hi in _EMOJI_RANGES:
         if lo <= cp <= hi:
