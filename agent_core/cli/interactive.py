@@ -422,6 +422,23 @@ def _warn_uncommitted(agent: "Agent") -> None:
         logger.debug("Uncommitted-changes check skipped: %s", e)
 
 
+def _shutdown(agent: "Agent") -> None:
+    """Persist everything the session owns, then remind about uncommitted work.
+
+    ONE owner for the REPL exit sequence.  The loop has three ways out
+    (Ctrl+C / stdin end at the prompt, ``quit``/``exit``/``q``, and EOF) and
+    they used to repeat these five calls inline, so adding a step to one exit
+    silently skipped the others.  Order matters: state is written before the
+    uncommitted reminder, because ``_warn_uncommitted`` reports what git sees
+    at the very end and a save must never be lost to it.
+    """
+    _persist_session_state(agent)
+    agent._save_memory()
+    save_meta_policy_weights()
+    _save_line_history(workspace=getattr(agent, "workspace", None))
+    _warn_uncommitted(agent)
+
+
 def _build_chat_prompt(agent: "Agent", branch: str, now: datetime) -> str:
     """Build the interactive chat prompt, colored by session mode.
 
@@ -562,20 +579,12 @@ async def run_interactive() -> None:
             print(_build_chat_prompt(agent, branch, datetime.now()))
             user_input = _interruptible_input(CHAT_INPUT_PROMPT)
             if user_input is None:
-                _persist_session_state(agent)
-                agent._save_memory()
-                save_meta_policy_weights()
-                _save_line_history(workspace=getattr(agent, "workspace", None))
-                _warn_uncommitted(agent)
+                _shutdown(agent)
                 break
             if not user_input or not user_input.strip():
                 continue
             if user_input.lower() in ["quit", "exit", "q"]:
-                _persist_session_state(agent)
-                agent._save_memory()
-                save_meta_policy_weights()
-                _save_line_history(workspace=getattr(agent, "workspace", None))
-                _warn_uncommitted(agent)
+                _shutdown(agent)
                 print(green("Goodbye!"))
                 break
             _stale_files = diff_snapshots(_code_snapshot)
@@ -636,11 +645,7 @@ async def run_interactive() -> None:
         except EOFError:
             if not sys.stdin.isatty():
                 print(yellow("\n[stdin] Input stream ended — shutting down."))
-            _persist_session_state(agent)
-            agent._save_memory()
-            save_meta_policy_weights()
-            _save_line_history(workspace=getattr(agent, "workspace", None))
-            _warn_uncommitted(agent)
+            _shutdown(agent)
             break
 
 
