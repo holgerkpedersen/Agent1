@@ -1,3 +1,13 @@
+## 2026-12-14 - test(help): assert "a border was drawn", not one console-dependent glyph
+
+**Change**: `tests/test_help_rich_table.py` no longer asserts the literal corners `┌`/`└`. A new `_drew_border(out)` accepts the top-left and bottom-right corner of any box style rich may use (`┏┌╭╔╓╒┍┎` / `┛┘╯╝╜╛┙┚`), the two rich-path tests assert it is true, and the plain-fallback test asserts `not _drew_border(out)` in place of `"┌" not in out`.
+
+**Reason**: the old assertion pinned a glyph rather than the behaviour it guarded ("rich drew a table / panel, the fallback drew none"). rich's `Table` default box is `HEAVY_HEAD` (┏━┳┓ … ┗┻┛) and `Panel`'s is `ROUNDED` (╭─╮ … ╰─╯) — neither contains `┌`, so the test only passed here by accident: this host's console is a legacy Windows one, `Console().safe_box` is `True`, and rich then substitutes the light box (┌──┬──┐ …) because the heavy glyphs are not encodable there. Measured, not assumed: on this host `Table().box` is `HEAVY_HEAD` while the rendered output contains `┌`; the same table printed to a `Console(safe_box=False, legacy_windows=False)` contains `┏` (U+250F) and **no** `┌` (U+250C) — so the old assertion fails on any modern or POSIX terminal. The comment above the corner sets now records that measurement instead of stating that rich's default *is* the light box.
+
+**Files**: `tests/test_help_rich_table.py` (`_drew_border`, the four border assertions, the corner-set comment).
+
+**Verification**: `python -m pytest tests/test_help_rich_table.py -q --no-cov` → **6 passed** before and after; the plain-fallback test still fails if box characters leak into that path (`assert not _drew_border(out)`), so the negative contract is kept. Ruff on the file → `All checks passed!`. Rendering evidence (`rich 15.0.0`, win32): default console → `┌────┬────┐`; `Console(safe_box=False, legacy_windows=False)` → heavy `┏`, `┌` absent.
+
 ## 2026-12-14 - fix(workspace_grant): decide containment by file identity, so a case-folding mount cannot slip a grant past the sandbox
 
 **Change**: `workspace_grant.py` gained `same_directory(a, b)`, which asks the filesystem (`os.path.samefile()` -> device + inode / file index) whether two paths are one directory, falling back to the old `canonical()` string form when a path does not exist. Both containment checks now consult it first: `is_under()` (the grant check, `within_any()` -> `is_granted()`) and `covered_by_any()` (the command scanner behind `find_scope_violation()`, called from `handlers/nlp_tools.py:233`).
