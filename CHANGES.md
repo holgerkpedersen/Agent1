@@ -1,3 +1,15 @@
+## 2026-12-16 - fix(context_budget): size the token estimate for dense content (3.5 -> 1.5 chars/token)
+
+**Change**: `agent_core/llm/context_budget.py` `CHARS_PER_TOKEN` went from 3.5 to 1.5. `estimate_tokens`, `char_budget_for_limit` and `trim_messages_to_context` all read this constant, so the whole budget follows.
+
+**Reason**: a prompt of 148,651 tokens was rejected by the Strata server with a 131,072-token window (HTTP 400). Measured on the live server (`qwen4-35b-a3b-ultra`, port 8080): prose ~5.0 chars/token, code ~2.8, JSON ~1.6, CJK/emoji ~1.5. The old 3.5 assumed prose, so JSON or CJK history could hold about twice the tokens the budget estimated.
+
+**Trade-off**: the budget now trims history earlier for prose, so less history fits. That is the cost of not overflowing on dense content.
+
+**Files**: `agent_core/llm/context_budget.py`, `tests/test_context_budget.py` (new `TestDensityRegression`: the ratio must stay at or below the measured densest case, 1.6).
+
+**Verification**: `python -m pytest tests/test_context_budget.py tests/test_parallel_engines.py tests/test_llama_provider.py -q --no-cov` -> 66 passed. Full suite `python -m pytest tests -q --no-cov` -> 6270 passed, 24 skipped.
+
 ## 2026-12-15 - fix(text_policy): allow the whole Box Drawing block, so a drawn box is not an "emoji"
 
 **Change**: `agent_core/text_policy.py` gained `BOX_DRAWING_RANGE = (0x2500, 0x257F)` and `is_emoji_char` now returns False for every code point inside it, checked before the `So` category fallback. `ALLOWED_MONO_CHARS` lost its hand-kept box-drawing entries (single-line, double-line, tees) because the block range covers them; it keeps only the status marks, arrows, triangles and bullets.

@@ -13,9 +13,11 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
-#: Rough characters-per-token ratio used for the estimate (matches the
-#: prefill sizing heuristic in ``lmstudio._estimate_prompt_tokens``).
-CHARS_PER_TOKEN = 3.5
+#: Conservative characters-per-token ratio used for the estimate.  Measured on
+#: the Strata server (qwen4-35b-a3b-ultra): prose ~5.0, code ~2.8, JSON ~1.6,
+#: CJK/emoji ~1.5 chars per token.  Sizing for the densest common content keeps
+#: a budget-accepted prompt from overflowing the real window.
+CHARS_PER_TOKEN = 1.5
 
 #: Note inserted where older turns were dropped, so the model knows the
 #: conversation was compacted rather than silently missing context.

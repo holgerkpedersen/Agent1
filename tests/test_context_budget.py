@@ -37,6 +37,26 @@ class TestEstimates:
         assert char_budget_for(_P(None)) is None
 
 
+class TestDensityRegression:
+    """Regression: 3.5 chars/token overflowed the real server window.
+
+    Measured on the Strata server: JSON ~1.6 and CJK/emoji ~1.5 chars/token.
+    The budget must assume the densest of these, or a budget-accepted prompt
+    of dense content exceeds the window.
+    """
+
+    MEASURED_DENSEST = 1.6
+
+    def test_ratio_covers_measured_dense_content(self):
+        assert CHARS_PER_TOKEN <= self.MEASURED_DENSEST
+
+    def test_dense_content_estimate_is_not_undercounted(self):
+        dense = "{" * 1600  # 1600 chars ~ 1000+ tokens of dense JSON
+        assert estimate_tokens([{"role": "user", "content": dense}]) >= int(
+            1600 / self.MEASURED_DENSEST
+        )
+
+
 class TestCharBudgetForLimit:
     """The extraction primitive: real window (tokens) -> safe char budget."""
 
