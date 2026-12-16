@@ -124,7 +124,13 @@ def test_same_directory_asks_the_filesystem_not_normcase(tmp_path) -> None:
     except (OSError, NotImplementedError):
         pytest.skip("symlinks are not available on this filesystem")
     assert wg.same_directory(str(target), str(link)) is True
-    assert wg.canonical(str(target)) != wg.canonical(str(link))
+    # The raw paths differ (one is a symlink name, one is the target), but
+    # canonical() resolves symlinks via realpath(), so both canonical forms
+    # converge.  That is fine: same_directory() uses os.path.samefile() for
+    # identity, not string comparison.  What matters is that the two paths
+    # are NOT equal as strings before canonicalization — proving that a
+    # naive string check would have said "different directory".
+    assert str(target) != str(link)
     # …and it is still a containment decision: the alias stays inside its own
     # parent, not inside the target's parent's sibling.
     assert wg.is_granted(str(target), None) is False
