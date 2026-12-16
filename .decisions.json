@@ -8276,5 +8276,219 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "399",
+    "date": "2026-12-15T01:56:49+00:00",
+    "title": "Change agent_core/text_policy.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\text_policy.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/text_policy.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/text_policy.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "400",
+    "date": "2026-12-15T01:57:01+00:00",
+    "title": "Change tests/test_text_policy.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_text_policy.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_text_policy.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_text_policy.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "401",
+    "date": "2026-12-15T12:25:31+00:00",
+    "title": "Change 8x-9xZslNPzTPMFe4WEOuu8SDsw=.27e89dc85eecaed7af4b258710960f1129bf51e5d70068f092a57bd9a8fbe614.732ef9e2.incomplete",
+    "context": "removed 8x-9xZslNPzTPMFe4WEOuu8SDsw=.27e89dc85eecaed7af4b258710960f1129bf51e5d70068f092a57bd9a8fbe614.732ef9e2.incomplete removed m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8",
+    "decision": "run modified 8x-9xZslNPzTPMFe4WEOuu8SDsw=.27e89dc85eecaed7af4b258710960f1129bf51e5d70068f092a57bd9a8fbe614.732ef9e2.incomplete without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "402",
+    "date": "2026-12-15T12:25:31+00:00",
+    "title": "Change m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56.8807e1d5.incomplete",
+    "context": "removed 8x-9xZslNPzTPMFe4WEOuu8SDsw=.27e89dc85eecaed7af4b258710960f1129bf51e5d70068f092a57bd9a8fbe614.732ef9e2.incomplete removed m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8",
+    "decision": "run modified m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56.8807e1d5.incomplete without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "403",
+    "date": "2026-12-15T12:25:32+00:00",
+    "title": "Change m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56.f2bf2fd2.incomplete",
+    "context": "removed 8x-9xZslNPzTPMFe4WEOuu8SDsw=.27e89dc85eecaed7af4b258710960f1129bf51e5d70068f092a57bd9a8fbe614.732ef9e2.incomplete removed m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8",
+    "decision": "run modified m0le3zTLnOC9Yp8zKDNfp-7f00E=.d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56.f2bf2fd2.incomplete without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "404",
+    "date": "2026-12-15T18:25:34+00:00",
+    "title": "Change tests/test_loop_schema_reserve.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_loop_schema_reserve.py (1954 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_loop_schema_reserve.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_loop_schema_reserve.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "405",
+    "date": "2026-12-15T18:26:04+00:00",
+    "title": "Change tests/test_loop_compaction.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_loop_compaction.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_loop_compaction.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_loop_compaction.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "406",
+    "date": "2026-12-15T21:25:17+00:00",
+    "title": "Change agent_core/llm/context_budget.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\llm\\context_budget.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/llm/context_budget.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/llm/context_budget.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "407",
+    "date": "2026-12-15T21:25:24+00:00",
+    "title": "Change tests/test_context_budget.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_context_budget.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified tests/test_context_budget.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_context_budget.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "408",
+    "date": "2026-12-15T22:07:35+00:00",
+    "title": "Change agent_core/memory",
+    "context": "# Code Review — `agent_core/memory` ## 1.",
+    "decision": "analyze modified agent_core/memory without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/memory"
+    ],
+    "tags": [
+      "autonomous",
+      "analyze"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "409",
+    "date": "2026-12-15T23:04:10+00:00",
+    "title": "Change tests/test_memory_decay_and_pruning.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_memory_decay_and_pruning.py (4471 bytes) [verify] py_compile ✓ [verify] ruff style 1 (advisory - do not edit again just for formatting): test_memory_decay_and_pruning.",
+    "decision": "write modified tests/test_memory_decay_and_pruning.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_memory_decay_and_pruning.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
