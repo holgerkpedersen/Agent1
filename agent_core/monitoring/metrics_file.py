@@ -30,6 +30,13 @@ logger = logging.getLogger(__name__)
 #: it is launched — reads and writes the same log regardless of cwd.
 EVENTS_FILENAME = ".metrics_events.jsonl"
 
+#: Upper bound on lines kept in the shared event file.  Once the file grows
+#: past this, :func:`append_event` trims it to the newest *EVENTS_MAX_LINES*
+#: lines (atomic rewrite via :func:`agent_core.monitoring.data_rotation.
+#: rotate_jsonl`).  The bound keeps the first dashboard poll cheap and stops
+#: the log from growing for the lifetime of the workspace.
+EVENTS_MAX_LINES = 5000
+
 
 def default_events_path() -> Path:
     """Repo-root-anchored path of the shared metrics event file."""
@@ -46,12 +53,23 @@ def append_event(kind: str, name: str, value: float) -> None:
         value: Delta/sample associated with the write.
     """
     try:
+        path = default_events_path()
         line = (
             json.dumps({"kind": kind, "name": name, "value": value, "pid": os.getpid()})
             + "\n"
         )
-        with open(default_events_path(), "a", encoding="utf-8") as f:
+        with open(path, "a", encoding="utf-8") as f:
             f.write(line)
+        # Bound the file: trim to the newest EVENTS_MAX_LINES once it grows
+        # past the bound.  rotate_jsonl never raises, so this cannot break
+        # the append contract above.
+        try:
+            if path.exists() and sum(1 for _ in open(path, "rb")) > EVENTS_MAX_LINES:
+                from agent_core.monitoring.data_rotation import rotate_jsonl
+
+                rotate_jsonl(path, EVENTS_MAX_LINES)
+        except Exception:  # noqa: BLE001 — rotation is best-effort
+            pass
     except Exception:  # metrics must never break the agent
         # Swallowing this is what makes a broken write path invisible: the
         # caller cannot tell "appended" from "discarded", and the dashboard

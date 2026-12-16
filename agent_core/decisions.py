@@ -30,6 +30,15 @@ _DECISIONS_FILE = ".decisions.json"
 #: can pair every flagged action with the decision it diverged from.
 DISCREPANCIES_FILE = ".discrepancies.jsonl"
 
+#: Upper bound on lines kept in :data:`DISCREPANCIES_FILE`.  Once the file
+#: grows past this, :func:`record_discrepancy` trims it to the newest
+#: *DISCREPANCIES_MAX_LINES* lines (atomic rewrite via
+#: :func:`agent_core.monitoring.data_rotation.rotate_jsonl`).
+DISCREPANCIES_MAX_LINES = 2000
+
+#: Upper bound on lines kept in :data:`AUTONOMOUS_LOG_FILE` (see above).
+AUTONOMOUS_LOG_MAX_LINES = 2000
+
 #: Category for decisions the agent took on its own during execution (Phase 1).
 AUTONOMOUS_CATEGORY = "autonomous"
 
@@ -300,6 +309,16 @@ def record_discrepancy(
             fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
     except OSError as exc:  # pragma: no cover — disk/permission failure
         logger.warning("could not record discrepancy: %s", exc)
+    else:
+        # Bound the file so a long-lived workspace cannot grow it forever.
+        try:
+            from agent_core.monitoring.data_rotation import rotate_jsonl
+
+            rotate_jsonl(
+                _discrepancies_path(workspace), DISCREPANCIES_MAX_LINES
+            )
+        except Exception:  # noqa: BLE001 — rotation is best-effort
+            pass
 
 
 def load_discrepancies(
@@ -790,6 +809,14 @@ def record_autonomous_decisions(
             fh.write("\n".join(log_lines) + "\n")
     except OSError as exc:  # pragma: no cover — disk/permission failure
         logger.warning("could not append autonomous log: %s", exc)
+    else:
+        # Bound the file so a long-lived workspace cannot grow it forever.
+        try:
+            from agent_core.monitoring.data_rotation import rotate_jsonl
+
+            rotate_jsonl(_autonomous_log_path(workspace), AUTONOMOUS_LOG_MAX_LINES)
+        except Exception:  # noqa: BLE001 — rotation is best-effort
+            pass
     return stored
 
 

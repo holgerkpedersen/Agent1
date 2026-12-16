@@ -1,3 +1,18 @@
+## 2026-12-17 - feat(rotation): bound the three unbounded JSONL data files
+
+**Change**: added `agent_core/monitoring/data_rotation.py` with `rotate_jsonl(path, max_lines)` — an atomic rewrite (via `os.replace` on a `.tmp` sibling) that keeps only the newest *max_lines* lines and never raises. Wired it into the three append-only JSONL logs that had no bound:
+
+- `agent_core/monitoring/metrics_file.py`: new `EVENTS_MAX_LINES = 5000`; `append_event` trims `.metrics_events.jsonl` once it grows past the bound.
+- `agent_core/decisions.py`: new `DISCREPANCIES_MAX_LINES = 2000` and `AUTONOMOUS_LOG_MAX_LINES = 2000`; `record_discrepancy` and `record_autonomous_decisions` trim their logs after each append.
+
+**Reason**: `.metrics_events.jsonl` (~1.8 MB), `.autonomous_decisions.jsonl` (~960 KB) and `.discrepancies.jsonl` (~111 KB) grew without bound for the lifetime of the workspace. `turn_log.jsonl` already had a 500-line bound in `run_utils.append_turn_log`; these three did not. Unbounded growth makes the first dashboard poll expensive and eventually fills the disk.
+
+**Design**: rotation is best-effort — a failed trim is logged at WARNING and swallowed, so it can never break the append contract of the caller. The helper logs at INFO when it actually rotates, so the trim is visible rather than silent. Missing files are a no-op.
+
+**Files**: `agent_core/monitoring/data_rotation.py` (new), `agent_core/monitoring/metrics_file.py` (`EVENTS_MAX_LINES`, rotation hook in `append_event`), `agent_core/decisions.py` (two new constants, rotation hooks in `record_discrepancy` and `record_autonomous_decisions`), `tests/test_data_rotation.py` (new, 9 tests).
+
+**Verification**: `python -m pytest tests/test_data_rotation.py -q --no-cov` -> **9 passed**. Regression blast radius: `python -m pytest tests/test_decision_discrepancy.py tests/test_autonomous_decisions.py tests/test_decision_collector.py -q --no-cov` -> **95 passed**. Testmon-selected suite (`python -m pytest tests/ -q --no-cov --testmon`) -> **622 passed, 1 skipped** in 293 s. Ruff clean on all changed files.
+
 ## 2026-12-16 - fix(context_budget): size the token estimate for dense content (3.5 -> 1.5 chars/token)
 
 **Change**: `agent_core/llm/context_budget.py` `CHARS_PER_TOKEN` went from 3.5 to 1.5. `estimate_tokens`, `char_budget_for_limit` and `trim_messages_to_context` all read this constant, so the whole budget follows.
