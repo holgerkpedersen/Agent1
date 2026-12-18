@@ -144,3 +144,16 @@ class TestSessionBudgetSingleton:
     def test_singleton_starts_unlimited(self):
         # The module-level singleton should start with cap=None
         assert _session_budget.cap is None
+
+
+class TestComputeCostPerTurnExceptionPath:
+    """Cover the except branch (lines 77-79) of compute_cost_per_turn."""
+
+    def test_exception_during_computation_returns_zero(self):
+        class ExplodingProfile:
+            @property
+            def prompt_cost_per_1m(self):
+                raise RuntimeError("boom")
+
+        result = compute_cost_per_turn(1000, 500, ExplodingProfile())
+        assert result == 0.0
