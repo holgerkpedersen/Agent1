@@ -1,3 +1,46 @@
+## 2026-12-19 - test(llm): edge-case suite for the learning meta-policy loop
+
+**Change**: added `tests/test_learning_meta_policy_edges.py` (14 tests) to
+close the branches of `agent_core/llm/learning.py` that
+`tests/test_learning_wiring.py` and `tests/test_cost_aware_router.py` left
+uncovered. Those two suites exercised the happy paths only: 31 of 138 lines
+were never executed (78% coverage).
+
+Covered: `_state_path` resolving through the real `current_paths()` session
+context (loaded as a throwaway module so the conftest redirect on the live
+module stays intact); `load_weights` against a hostile state file — a
+non-dict `weights` payload, malformed entries (non-numeric weight, unknown
+profile name) skipped while valid entries still apply, and corrupt JSON; the
+`save_weights` "never raises" contract when the target path is unwritable;
+the `profile_type_for_name` underscore fallback and the `None` result for an
+unknown custom profile; `record_turn_outcome` taking tokens and cost from
+`provider.last_response_metrics` rather than counting only a success, the
+evolve-and-persist path firing exactly at `EVOLVE_EVERY` and not before, and
+the swallowed failure when `METRICS` is unusable; `recommend_profile`
+returning `None` for a REACHED budget cap, for an alternative that scores
+worse after cost adjustment, and when the evolver raises; and
+`_cost_adjust_score` averaging recorded cost entries across task types plus
+the pure-weight fallback when profile metadata lookup fails.
+
+**Reason**: `learning.py` is on the default chat path — every turn records an
+outcome and may evolve and persist the meta-policy weights. Its docstrings
+promise "never raises" and "a missing or corrupt file leaves the weights at
+their defaults", and no test asserted either promise.
+
+**Note on a latent test gap**: the pre-existing
+`test_budget_prevents_switch_when_exceeded` sets `_session_budget.total_cost`
+but leaves `cap=None`, and `SessionBudget.exceeded()` returns `False` whenever
+the cap is `None`. That test passed while the budget-gate line
+(`learning.py:281`) stayed uncovered — it was asserting a `None` that came
+from the wrong branch. The new suite sets a real cap via `add_usage(cost=2.0,
+cap=1.0)` and asserts `exceeded()` is true before checking the suggestion. The
+old test was left unchanged; it is not wrong, just not exercising the gate.
+
+**Verification**: `python -m pytest tests/test_learning_wiring.py
+tests/test_cost_aware_router.py tests/test_learning_meta_policy_edges.py -q
+--cov=agent_core.llm.learning --cov-report=term-missing` -> 37 passed in 9.31s,
+`agent_core\llm\learning.py 138 0 100%`.
+
 ## 2026-12-19 - test(llm): characterization suite for LLMClient wrapper
 
 **Change**: added `tests/test_llm_client.py` (54 tests) covering
