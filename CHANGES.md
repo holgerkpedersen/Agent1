@@ -1,3 +1,29 @@
+## 2026-12-18 - test(commands): characterization suite for the `read` and `search` REPL commands
+
+**Change**: added `tests/test_read_search_cmd.py` (9 tests) covering
+`agent_core/commands/read_cmd.py` and `agent_core/commands/search_cmd.py`.
+Both modules sat at **47%** coverage: only their `name`/`help_text` properties
+were ever touched, via the module-surface test, while the whole `execute` body
+was unexecuted. Both are now at **95%** (19 statements each, 1 miss: line 8,
+the unreachable `if TYPE_CHECKING:` import of `Agent`).
+
+Covered for each command: the missing-argument path prints
+`Error: Usage: read <path>` / `Error: Usage: search <query>` and returns `True`
+so the REPL keeps running; a single argument is forwarded verbatim to
+`agent.read_file` / `agent.search_file`; that call is really awaited (asserted
+with a flag set only after the `await`) and its return value is printed
+as-is; extra arguments are ignored because only `args[0]` is used; and
+`execute` always returns `True`.
+
+**Reason**: `read` and `search` are the two most-used read-only REPL commands
+and the cheapest entry points into the workspace. Nothing pinned that the
+argument is forwarded unchanged and that the result is awaited before printing
+— a regression there would silently print a coroutine repr instead of file
+contents, with no test failing.
+
+**Verification**: `python -m pytest tests/test_read_search_cmd.py -q` -> 9
+passed in 1.87s, `read_cmd.py 19 1 95%` and `search_cmd.py 19 1 95%`.
+
 ## 2026-12-18 - test(commands): characterization suite for the `subagent` REPL command
 
 **Change**: added `tests/test_subagent_cmd.py` (28 tests) covering
