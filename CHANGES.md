@@ -1,3 +1,41 @@
+## 2026-12-18 - test(commands): dry-run gate suite (100%) + write-review abort branches (98%)
+
+**Change**: added `tests/test_plan_dry_run.py` (14 tests) covering
+`agent_core/commands/plan_dry_run.py`, which had **no** test reference anywhere
+in `tests/` and sat at 0% (27 statements). The module is now at **100%**.
+
+Covered: `MUTATING_TOOLS` contains the workspace writers; a clean plan is valid
+with no warnings; a mutating line is a **warning** while the plan stays valid;
+`allow_mutations=True` silences the warnings only; a bypass attempt
+(`--force skip dry-run`, `ignore dry-run safety`) is a hard **error** that makes
+the plan invalid, and stays an error even when mutations are allowed.
+
+**Coverage extended**: `agent_core/commands/write_cmd.py` was at 78% via
+`tests/unit/test_self_heal_cmd.py`, which walks only the approve/overwrite happy
+paths. The suite now exercises the abort and failure branches and the module
+reaches **98%** (59 statements, 1 miss: line 16, the unreachable
+`if TYPE_CHECKING:` import of `Agent`): stop token inside the hunk loop, stop
+token after an approval (every hunk discarded), failed patch application, an
+unreadable target degrading to a full-hunk diff, the identity-diff short
+circuit, the usage error for a missing content argument, and the
+`name`/`help_text` properties.
+
+**Reason**: `PlanDryRunner` is the gate that decides whether a plan may run in
+dry-run mode. Nothing pinned the difference between a *warning* (the plan
+mentions a mutating step) and an *error* (the plan tries to bypass the gate),
+so a future edit could have turned every mention of "write" into a rejection or
+demoted a bypass to a warning without a failing test. `WriteCommand` is the
+REPL's file-mutation path: the untested branches are exactly the ones where a
+user aborts, or where patching fails, and the file must be left untouched.
+
+**Files**: `tests/test_plan_dry_run.py` (new, 14 tests).
+
+**Verification**: `python -m pytest tests/test_plan_dry_run.py -q` -> 14 passed
+in 2.07s. Coverage over `tests/test_plan_dry_run.py`
+`tests/unit/test_self_heal_cmd.py` -> 25 passed;
+`agent_core\commands\plan_dry_run.py 27 0 100%`;
+`agent_core\commands\write_cmd.py 59 1 98% 16`.
+
 ## 2026-12-18 - test(commands): kanban REPL suite + fix `--note` value leaking into the card key
 
 **Change**: added `tests/test_kanban_cmd.py` (83 tests) covering
