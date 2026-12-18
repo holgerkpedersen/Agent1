@@ -1,121 +1,119 @@
 """Characterization tests for agent_core.evolution_metrics.
 
-Covers ExecutionMetric dataclass and EvolutionMetrics sliding-window logic:
-record, average_score, recent_metrics, score, should_evolve, summary.
+Covers ExecutionMetric and EvolutionMetrics.
 """
 
 from __future__ import annotations
 
-import pytest
 
 from agent_core.evolution_metrics import EvolutionMetrics, ExecutionMetric
 
 
-@pytest.fixture
-def metrics():
-    return EvolutionMetrics(window_size=3, threshold=0.75)
-
-
-# ---------------------------------------------------------------------------
-# ExecutionMetric
-# ---------------------------------------------------------------------------
 class TestExecutionMetric:
-    def test_stores_fields(self):
-        m = ExecutionMetric(score=0.9, success=True, latency=1.2)
-        assert m.score == 0.9
-        assert m.success is True
-        assert m.latency == 1.2
+    def test_creation_with_all_fields(self):
+        metric = ExecutionMetric(score=0.85, success=True, latency=120.5)
+        assert metric.score == 0.85
+        assert metric.success is True
+        assert metric.latency == 120.5
+
+    def test_creation_with_zero_score(self):
+        metric = ExecutionMetric(score=0.0, success=False, latency=0.0)
+        assert metric.score == 0.0
+        assert metric.success is False
 
 
-# ---------------------------------------------------------------------------
-# EvolutionMetrics.record + sliding window
-# ---------------------------------------------------------------------------
-class TestRecord:
-    def test_empty_history(self, metrics):
+class TestEvolutionMetrics:
+    def test_initial_state(self):
+        metrics = EvolutionMetrics()
+        assert metrics.window_size == 10
+        assert metrics.threshold == 0.75
         assert metrics.recent_metrics() == []
 
-    def test_records_metric(self, metrics):
-        m = ExecutionMetric(0.8, True, 1.0)
-        metrics.record(m)
+    def test_custom_window_size_and_threshold(self):
+        metrics = EvolutionMetrics(window_size=5, threshold=0.8)
+        assert metrics.window_size == 5
+        assert metrics.threshold == 0.8
+
+    def test_record_single_metric(self):
+        metrics = EvolutionMetrics()
+        metric = ExecutionMetric(score=0.9, success=True, latency=100.0)
+        metrics.record(metric)
         assert len(metrics.recent_metrics()) == 1
+        assert metrics.recent_metrics()[0] is metric
 
-    def test_window_size_enforced(self, metrics):
+    def test_record_multiple_metrics(self):
+        metrics = EvolutionMetrics()
         for i in range(5):
-            metrics.record(ExecutionMetric(float(i), True, 1.0))
-        # window_size=3, so only last 3 should remain
+            score = 0.5 + i * 0.1
+            metrics.record(ExecutionMetric(score=score, success=True, latency=100.0))
+        assert len(metrics.recent_metrics()) == 5
+
+    def test_sliding_window_maintains_size(self):
+        metrics = EvolutionMetrics(window_size=3)
+        for i in range(5):
+            metrics.record(ExecutionMetric(score=float(i), success=True, latency=100.0))
+        # Should only keep the last 3
         assert len(metrics.recent_metrics()) == 3
-        # oldest entries (0, 1) should be gone
-        scores = [m.score for m in metrics.recent_metrics()]
-        assert 2.0 in scores
-        assert 0.0 not in scores
+        assert metrics.recent_metrics()[0].score == 2.0
+        assert metrics.recent_metrics()[-1].score == 4.0
 
-
-# ---------------------------------------------------------------------------
-# average_score
-# ---------------------------------------------------------------------------
-class TestAverageScore:
-    def test_empty_returns_zero(self, metrics):
+    def test_average_score_with_empty_history(self):
+        metrics = EvolutionMetrics()
         assert metrics.average_score() == 0.0
 
-    def test_single_metric(self, metrics):
-        metrics.record(ExecutionMetric(0.6, True, 1.0))
-        assert metrics.average_score() == pytest.approx(0.6)
+    def test_average_score_calculation(self):
+        metrics = EvolutionMetrics()
+        metrics.record(ExecutionMetric(score=0.6, success=True, latency=100.0))
+        metrics.record(ExecutionMetric(score=0.8, success=True, latency=100.0))
+        metrics.record(ExecutionMetric(score=0.7, success=True, latency=100.0))
+        assert abs(metrics.average_score() - 0.7) < 0.001
 
-    def test_multiple_metrics_averaged(self, metrics):
-        metrics.record(ExecutionMetric(0.8, True, 1.0))
-        metrics.record(ExecutionMetric(0.4, False, 2.0))
-        assert metrics.average_score() == pytest.approx(0.6)
+    def test_score_returns_most_recent(self):
+        metrics = EvolutionMetrics()
+        metrics.record(ExecutionMetric(score=0.5, success=True, latency=100.0))
+        metrics.record(ExecutionMetric(score=0.9, success=True, latency=100.0))
+        assert metrics.score() == 0.9
 
-
-# ---------------------------------------------------------------------------
-# score (most recent)
-# ---------------------------------------------------------------------------
-class TestScore:
-    def test_empty_returns_zero(self, metrics):
+    def test_score_with_empty_history(self):
+        metrics = EvolutionMetrics()
         assert metrics.score() == 0.0
 
-    def test_returns_last_recorded(self, metrics):
-        metrics.record(ExecutionMetric(0.5, True, 1.0))
-        metrics.record(ExecutionMetric(0.9, True, 1.0))
-        assert metrics.score() == pytest.approx(0.9)
-
-
-# ---------------------------------------------------------------------------
-# should_evolve
-# ---------------------------------------------------------------------------
-class TestShouldEvolve:
-    def test_empty_history_triggers_evolution(self, metrics):
-        # average_score() == 0.0 < threshold 0.75 -> True
+    def test_should_evolve_below_threshold(self):
+        metrics = EvolutionMetrics(threshold=0.8)
+        metrics.record(ExecutionMetric(score=0.5, success=True, latency=100.0))
+        metrics.record(ExecutionMetric(score=0.6, success=True, latency=100.0))
         assert metrics.should_evolve() is True
 
-    def test_high_scores_no_evolution(self, metrics):
-        metrics.record(ExecutionMetric(0.9, True, 1.0))
-        metrics.record(ExecutionMetric(0.8, True, 1.0))
+    def test_should_evolve_above_threshold(self):
+        metrics = EvolutionMetrics(threshold=0.5)
+        metrics.record(ExecutionMetric(score=0.8, success=True, latency=100.0))
+        metrics.record(ExecutionMetric(score=0.9, success=True, latency=100.0))
         assert metrics.should_evolve() is False
 
-    def test_low_scores_trigger_evolution(self, metrics):
-        metrics.record(ExecutionMetric(0.3, False, 5.0))
-        metrics.record(ExecutionMetric(0.4, False, 4.0))
+    def test_should_evolve_empty_history(self):
+        metrics = EvolutionMetrics(threshold=0.75)
+        # Empty history has average 0.0, which is below threshold
         assert metrics.should_evolve() is True
 
+    def test_summary_structure(self):
+        metrics = EvolutionMetrics(window_size=5, threshold=0.8)
+        metrics.record(ExecutionMetric(score=0.7, success=True, latency=100.0))
+        summary = metrics.summary()
 
-# ---------------------------------------------------------------------------
-# summary
-# ---------------------------------------------------------------------------
-class TestSummary:
-    def test_summary_keys(self, metrics):
-        s = metrics.summary()
-        assert "window_size" in s
-        assert "threshold" in s
-        assert "average_score" in s
-        assert "history_count" in s
-        assert "should_evolve" in s
+        assert "window_size" in summary
+        assert "threshold" in summary
+        assert "average_score" in summary
+        assert "history_count" in summary
+        assert "should_evolve" in summary
 
-    def test_summary_values(self, metrics):
-        metrics.record(ExecutionMetric(0.8, True, 1.0))
-        s = metrics.summary()
-        assert s["window_size"] == 3
-        assert s["threshold"] == 0.75
-        assert s["average_score"] == pytest.approx(0.8)
-        assert s["history_count"] == 1
-        assert s["should_evolve"] is False
+        assert summary["window_size"] == 5
+        assert summary["threshold"] == 0.8
+        assert summary["history_count"] == 1
+        assert abs(summary["average_score"] - 0.7) < 0.001
+
+    def test_recent_metrics_returns_internal_list(self):
+        metrics = EvolutionMetrics()
+        metric = ExecutionMetric(score=0.5, success=True, latency=100.0)
+        metrics.record(metric)
+        # Returns the internal list (not a copy)
+        assert metrics.recent_metrics() is metrics._history
