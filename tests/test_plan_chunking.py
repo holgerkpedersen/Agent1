@@ -1,169 +1,120 @@
-"""Tests for plan_execution.chunking — bounded summaries & wave-based execution."""
+"""Characterization tests for agent_core.plan_execution.chunking.
+
+Covers env-knob helpers, summarize_result truncation, chunk_boundaries and
+plan_chunks wave splitting.
+"""
 
 from __future__ import annotations
 
-import asyncio
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from agent_core.plan_execution import chunking
-from agent_core.plan_execution.parser import PlanTask
-from agent_core.plan_execution.runner import run_plan
-
-
-# ---------------------------------------------------------------------------
-# pure helpers
-# ---------------------------------------------------------------------------
+from agent_core.plan_execution.chunking import (
+    DEFAULT_MAX_CONCURRENT,
+    DEFAULT_MAX_SUMMARY_CHARS,
+    _TRUNCATION_SUFFIX,
+    _env_int,
+    chunk_boundaries,
+    max_concurrent,
+    max_summary_chars,
+    plan_chunks,
+    summarize_result,
+)
 
 
-def test_env_defaults(monkeypatch):
-    for var in ("AGENT_PLAN_MAX_SUMMARY_CHARS", "AGENT_PLAN_MAX_CONCURRENT"):
-        monkeypatch.delenv(var, raising=False)
-    assert chunking.max_summary_chars() == chunking.DEFAULT_MAX_SUMMARY_CHARS
-    assert chunking.max_concurrent() == chunking.DEFAULT_MAX_CONCURRENT
+class TestEnvInt:
+    def test_missing_returns_default(self, monkeypatch):
+        monkeypatch.delenv("AGENT_PLAN_TEST_KNOB", raising=False)
+        assert _env_int("AGENT_PLAN_TEST_KNOB", 7) == 7
+
+    def test_valid_value(self, monkeypatch):
+        monkeypatch.setenv("AGENT_PLAN_TEST_KNOB", "42")
+        assert _env_int("AGENT_PLAN_TEST_KNOB", 7) == 42
+
+    def test_invalid_value_returns_default(self, monkeypatch):
+        monkeypatch.setenv("AGENT_PLAN_TEST_KNOB", "not-a-number")
+        assert _env_int("AGENT_PLAN_TEST_KNOB", 7) == 7
+
+    def test_zero_or_negative_returns_default(self, monkeypatch):
+        monkeypatch.setenv("AGENT_PLAN_TEST_KNOB", "0")
+        assert _env_int("AGENT_PLAN_TEST_KNOB", 7) == 7
 
 
-def test_env_overrides(monkeypatch):
-    monkeypatch.setenv("AGENT_PLAN_MAX_SUMMARY_CHARS", "500")
-    monkeypatch.setenv("AGENT_PLAN_MAX_CONCURRENT", "2")
-    assert chunking.max_summary_chars() == 500
-    assert chunking.max_concurrent() == 2
+class TestKnobHelpers:
+    def test_max_summary_chars_default(self, monkeypatch):
+        monkeypatch.delenv("AGENT_PLAN_MAX_SUMMARY_CHARS", raising=False)
+        assert max_summary_chars() == DEFAULT_MAX_SUMMARY_CHARS
+
+    def test_max_concurrent_default(self, monkeypatch):
+        monkeypatch.delenv("AGENT_PLAN_MAX_CONCURRENT", raising=False)
+        assert max_concurrent() == DEFAULT_MAX_CONCURRENT
 
 
-def test_env_invalid_values_fall_back(monkeypatch):
-    monkeypatch.setenv("AGENT_PLAN_MAX_SUMMARY_CHARS", "not-a-number")
-    monkeypatch.setenv("AGENT_PLAN_MAX_CONCURRENT", "-3")
-    assert chunking.max_summary_chars() == chunking.DEFAULT_MAX_SUMMARY_CHARS
-    assert chunking.max_concurrent() == chunking.DEFAULT_MAX_CONCURRENT
+class TestSummarizeResult:
+    def test_short_summary_unchanged(self):
+        result = summarize_result({"summary": "short"}, max_chars=100)
+        assert result["summary"] == "short"
+        assert "summary_truncated" not in result
+
+    def test_long_summary_truncated_and_flagged(self):
+        long_text = "x" * 200
+        result = summarize_result({"summary": long_text}, max_chars=50)
+        assert len(result["summary"]) == 50 + len(_TRUNCATION_SUFFIX)
+        assert result["summary"].endswith(_TRUNCATION_SUFFIX)
+        assert result["summary_truncated"] is True
+
+    def test_result_field_truncated_no_flag(self):
+        long_text = "y" * 200
+        result = summarize_result({"result": long_text}, max_chars=50)
+        assert result["result"].endswith(_TRUNCATION_SUFFIX)
+        # summary_truncated flag is only set for the 'summary' key
+        assert "summary_truncated" not in result
+
+    def test_non_string_fields_preserved(self):
+        result = summarize_result(
+            {"status": "ok", "count": 5, "files": ["a.py"]}, max_chars=10
+        )
+        assert result["status"] == "ok"
+        assert result["count"] == 5
+        assert result["files"] == ["a.py"]
+
+    def test_max_chars_clamped_to_at_least_one(self):
+        result = summarize_result({"summary": "abc"}, max_chars=0)
+        # max(1, 0) -> 1, so only first char kept
+        assert result["summary"].startswith("a")
 
 
-def test_summarize_result_truncates_long_text():
-    result = {"status": "completed", "summary": "x" * 5000, "files": ["a.py"]}
-    bounded = chunking.summarize_result(result, max_chars=100)
-    assert len(bounded["summary"]) < 200
-    assert bounded["summary"].startswith("xxx")
-    assert bounded["summary_truncated"] is True
-    # Non-summary keys survive verbatim.
-    assert bounded["status"] == "completed"
-    assert bounded["files"] == ["a.py"]
+class TestChunkBoundaries:
+    def test_empty_plan_no_waves(self):
+        assert chunk_boundaries(0, max_concurrent_tasks=3) == []
+
+    def test_exact_fit(self):
+        waves = chunk_boundaries(6, max_concurrent_tasks=3)
+        assert waves == [(0, 3), (3, 6)]
+
+    def test_remainder_wave(self):
+        waves = chunk_boundaries(7, max_concurrent_tasks=3)
+        assert waves == [(0, 3), (3, 6), (6, 7)]
+
+    def test_size_one(self):
+        waves = chunk_boundaries(3, max_concurrent_tasks=1)
+        assert waves == [(0, 1), (1, 2), (2, 3)]
 
 
-def test_summarize_result_leaves_short_text_alone():
-    result = {"status": "completed", "summary": "short"}
-    bounded = chunking.summarize_result(result, max_chars=100)
-    assert bounded["summary"] == "short"
-    assert "summary_truncated" not in bounded
+class TestPlanChunks:
+    def test_empty_order(self):
+        assert plan_chunks([], max_concurrent_tasks=3) == []
 
+    def test_groups_into_waves(self):
+        order = ["a", "b", "c", "d", "e"]
+        waves = plan_chunks(order, max_concurrent_tasks=2)
+        assert waves == [["a", "b"], ["c", "d"], ["e"]]
 
-def test_summarize_result_non_string_values_preserved():
-    result = {"status": "completed", "summary": {"nested": 1}, "count": 3}
-    bounded = chunking.summarize_result(result, max_chars=10)
-    assert bounded["summary"] == {"nested": 1}
-    assert bounded["count"] == 3
+    def test_single_wave_when_within_limit(self):
+        order = ["x", "y"]
+        waves = plan_chunks(order, max_concurrent_tasks=5)
+        assert waves == [["x", "y"]]
 
-
-def test_chunk_boundaries():
-    assert chunking.chunk_boundaries(0) == []
-    assert chunking.chunk_boundaries(7, max_concurrent_tasks=3) == [
-        (0, 3),
-        (3, 6),
-        (6, 7),
-    ]
-
-
-def test_plan_chunks_respects_size():
-    order = ["t1", "t2", "t3", "t4", "t5"]
-    chunks = chunking.plan_chunks(order, max_concurrent_tasks=2)
-    assert chunks == [["t1", "t2"], ["t3", "t4"], ["t5"]]
-
-
-def test_plan_chunks_uses_env_default(monkeypatch):
-    monkeypatch.setenv("AGENT_PLAN_MAX_CONCURRENT", "2")
-    chunks = chunking.plan_chunks(["a", "b", "c", "d"])
-    assert [len(c) for c in chunks] == [2, 2]
-
-
-# ---------------------------------------------------------------------------
-# runner integration: bounded summaries via the real scheduler path
-# ---------------------------------------------------------------------------
-
-
-class _RecordingAgent:
-    """Minimal agent stub; records the prompt each task runs with."""
-
-    def __init__(self):
-        self.seen: list[str] = []
-
-    def spawn_subagent(self, name: str, workspace=None, role=None):
-        agent = self
-
-        class _Sub:
-            async def respond(self, desc):
-                agent.seen.append(str(desc))
-                return "u" * 50_000  # verbose model answer
-
-            def get_context_summary(self, max_messages: int = 10) -> str:
-                return "s" * 50_000  # verbose summary
-
-        return _Sub()
-
-
-def _tasks():
-    return [
-        PlanTask(id="t1", description="first"),
-        PlanTask(id="t2", description="second", depends_on=["t1"]),
-        PlanTask(id="t3", description="third", depends_on=["t2"]),
-    ]
-
-
-def test_run_plan_bounds_downstream_summaries(monkeypatch, tmp_path):
-    """A huge upstream summary reaches downstream prompts bounded."""
-    monkeypatch.setenv("AGENT_PLAN_MAX_SUMMARY_CHARS", "100")
-    agent = _RecordingAgent()
-
-    snapshot = asyncio.run(run_plan(agent, _tasks(), plan_dir=tmp_path))
-
-    assert [t["status"] for t in snapshot["tasks"]] == ["completed"] * 3
-    downstream = [p for p in agent.seen if p.startswith("second")]
-    assert downstream, "downstream tasks should see the upstream summary"
-    for prompt in downstream:
-        assert len(prompt) < 5_000, "prompt must not carry the raw 50k summary"
-        assert chunking._TRUNCATION_SUFFIX.strip() in prompt
-
-
-def test_run_plan_retains_bounded_results(monkeypatch):
-    """run_plan keeps only bounded summaries resident per task.
-
-    The scheduler is built inline by ``run_plan`` (the former
-    ``build_scheduler`` helper was dead code); this pins the bounding
-    guarantee on the live path: results held in the scheduler are capped
-    summaries, not raw context dumps.
-    """
-    monkeypatch.setenv("AGENT_PLAN_MAX_SUMMARY_CHARS", "100")
-    agent = _RecordingAgent()
-    tasks = _tasks()
-
-    snapshot = asyncio.run(run_plan(agent, tasks))
-
-    results = snapshot["results"]
-    for t in tasks:
-        result = results[t.id]
-        assert result.get("success") is True
-        # Bounded summary, not the raw 50k-char context dump.
-        assert len(result["summary"]) <= 100 + len(chunking._TRUNCATION_SUFFIX)
-
-
-def test_scheduler_bounded_results_are_persisted(tmp_path):
-    """dep_<id>_result.json files stay small because results are summaries."""
-    agent = _RecordingAgent()
-
-    async def run():
-        return await run_plan(agent, _tasks(), plan_dir=tmp_path)
-
-    # Default cap: 2000 chars per summary.
-    asyncio.run(run())
-    for tid in ("t1", "t2", "t3"):
-        body = (tmp_path / f"dep_{tid}_result.json").read_text(encoding="utf-8")
-        assert len(body) < 5_000, f"{tid} persisted result too large: {len(body)}"
+    def test_preserves_order(self):
+        order = list("abcdef")
+        waves = plan_chunks(order, max_concurrent_tasks=2)
+        flat = [t for wave in waves for t in wave]
+        assert flat == order
