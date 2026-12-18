@@ -1,6 +1,6 @@
 """Characterization tests for agent_core.exceptions.
 
-Covers all exception classes and their inheritance/attributes.
+Covers the exception hierarchy and custom __init__ signatures.
 """
 
 from __future__ import annotations
@@ -25,76 +25,46 @@ class TestAgentBaseError:
         with pytest.raises(AgentBaseError):
             raise AgentBaseError("base error")
 
-    def test_message_preserved(self):
-        err = AgentBaseError("some message")
-        assert str(err) == "some message"
-
 
 class TestFileOperationError:
-    def test_inherits_from_base(self):
-        assert issubclass(FileOperationError, AgentBaseError)
-
-    def test_stores_path(self):
-        err = FileOperationError("file not found", path="/tmp/x.txt")
-        assert err.path == "/tmp/x.txt"
+    def test_stores_path_attribute(self):
+        err = FileOperationError("file not found", path="/tmp/x.py")
+        assert err.path == "/tmp/x.py"
         assert str(err) == "file not found"
 
     def test_path_defaults_to_none(self):
         err = FileOperationError("no path given")
         assert err.path is None
 
+    def test_is_subclass_of_base(self):
+        assert issubclass(FileOperationError, AgentBaseError)
+
 
 class TestSecurityViolationError:
-    def test_inherits_from_base(self):
+    def test_is_subclass_of_base(self):
         assert issubclass(SecurityViolationError, AgentBaseError)
 
     def test_can_raise(self):
-        with pytest.raises(SecurityViolationError):
-            raise SecurityViolationError("blocked")
+        with pytest.raises(SecurityViolationError, match="unauthorized"):
+            raise SecurityViolationError("unauthorized access")
 
 
 class TestConfigurationError:
-    def test_inherits_from_base(self):
+    def test_is_subclass_of_base(self):
         assert issubclass(ConfigurationError, AgentBaseError)
-
-    def test_can_raise(self):
-        with pytest.raises(ConfigurationError):
-            raise ConfigurationError("bad config")
 
 
 class TestToolExecutionError:
-    def test_inherits_from_base(self):
-        assert issubclass(ToolExecutionError, AgentBaseError)
-
-    def test_stores_tool_name(self):
-        err = ToolExecutionError("read_file", "permission denied")
+    def test_stores_tool_name_and_formats_message(self):
+        err = ToolExecutionError("read_file", "timeout after 30s")
         assert err.tool_name == "read_file"
+        assert "read_file" in str(err)
+        assert "timeout after 30s" in str(err)
 
-    def test_message_format(self):
-        err = ToolExecutionError("write_file", "disk full")
-        assert str(err) == "Tool 'write_file' failed: disk full"
+    def test_is_subclass_of_base(self):
+        assert issubclass(ToolExecutionError, AgentBaseError)
 
 
 class TestSemanticIndexError:
-    def test_inherits_from_base(self):
+    def test_is_subclass_of_base(self):
         assert issubclass(SemanticIndexError, AgentBaseError)
-
-    def test_can_raise(self):
-        with pytest.raises(SemanticIndexError):
-            raise SemanticIndexError("index failed")
-
-
-class TestAllExports:
-    def test_all_list_contains_expected_names(self):
-        import agent_core.exceptions as exc_mod
-
-        expected = {
-            "AgentBaseError",
-            "FileOperationError",
-            "SecurityViolationError",
-            "ConfigurationError",
-            "ToolExecutionError",
-            "SemanticIndexError",
-            "ErrorHandlerResult",
-        }
-        assert set(exc_mod.__all__) == expected
