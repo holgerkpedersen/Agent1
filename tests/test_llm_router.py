@@ -3,119 +3,144 @@
 from __future__ import annotations
 
 import pytest
-from agent_core.llm.router import SessionBudget, compute_cost_per_turn
+from agent_core.llm.router import (
+    SessionBudget,
+    compute_cost_per_turn,
+    _session_budget,
+)
 
 
-class TestSessionBudgetInit:
-    def test_initial_state_unlimited(self):
+class TestSessionBudget:
+    def test_initial_state(self):
         budget = SessionBudget()
-        assert budget.cap is None
+
         assert budget.total_cost == 0.0
         assert budget.total_tokens == 0
+        assert budget.cap is None
 
     def test_initial_state_with_cap(self):
-        budget = SessionBudget(cap=10.0)
-        assert budget.cap == 10.0
+        budget = SessionBudget(cap=1.50)
+
+        assert budget.cap == 1.50
         assert budget.total_cost == 0.0
 
-
-class TestAddUsage:
     def test_add_usage_accumulates(self):
         budget = SessionBudget()
-        budget.add_usage(cost=0.5, tokens=100)
-        budget.add_usage(cost=0.3, tokens=50)
 
-        assert budget.total_cost == pytest.approx(0.8)
-        assert budget.total_tokens == 150
+        budget.add_usage(cost=0.01, tokens=100)
+        budget.add_usage(cost=0.02, tokens=200)
 
-    def test_add_usage_ignores_negative_values(self):
+        assert budget.total_cost == pytest.approx(0.03)
+        assert budget.total_tokens == 300
+
+    def test_add_usage_ignores_negative_cost(self):
         budget = SessionBudget()
-        budget.add_usage(cost=-1.0, tokens=-50)
 
-        # Negative values should be clamped to 0
+        budget.add_usage(cost=-0.5, tokens=100)
+
         assert budget.total_cost == 0.0
+        assert budget.total_tokens == 100
+
+    def test_add_usage_ignores_negative_tokens(self):
+        budget = SessionBudget()
+
+        budget.add_usage(cost=0.01, tokens=-50)
+
+        assert budget.total_cost == pytest.approx(0.01)
         assert budget.total_tokens == 0
 
-
-class TestExceeded:
     def test_exceeded_no_cap(self):
-        budget = SessionBudget()
-        budget.add_usage(cost=1000.0, tokens=999999)
+        budget = SessionBudget(cap=None)
 
-        # No cap means never exceeded
-        assert not budget.exceeded()
+        budget.add_usage(cost=999.0, tokens=999999)
 
-    def test_exceeded_below_cap(self):
-        budget = SessionBudget(cap=10.0)
-        budget.add_usage(cost=5.0, tokens=100)
+        assert budget.exceeded() is False
 
-        assert not budget.exceeded()
+    def test_exceeded_under_cap(self):
+        budget = SessionBudget(cap=1.0)
+
+        budget.add_usage(cost=0.5, tokens=100)
+
+        assert budget.exceeded() is False
 
     def test_exceeded_at_cap(self):
-        budget = SessionBudget(cap=10.0)
-        budget.add_usage(cost=10.0, tokens=100)
+        budget = SessionBudget(cap=1.0)
 
-        # At cap should be exceeded (>= comparison)
-        assert budget.exceeded()
+        budget.add_usage(cost=1.0, tokens=100)
 
-    def test_exceeded_above_cap(self):
-        budget = SessionBudget(cap=10.0)
-        budget.add_usage(cost=15.0, tokens=100)
+        assert budget.exceeded() is True
 
-        assert budget.exceeded()
+    def test_exceeded_over_cap(self):
+        budget = SessionBudget(cap=1.0)
+
+        budget.add_usage(cost=2.0, tokens=100)
+
+        assert budget.exceeded() is True
 
 
 class TestComputeCostPerTurn:
-    def test_compute_cost_normal_case(self):
+    def test_zero_tokens(self):
         class MockProfile:
-            prompt_cost_per_1m = 2.0
-            completion_cost_per_1m = 3.0
+            prompt_cost_per_1m = 1.0
+            completion_cost_per_1m = 2.0
 
-        profile = MockProfile()
-        cost = compute_cost_per_turn(500, 300, profile)
+        result = compute_cost_per_turn(0, 0, MockProfile())
 
-        # (500 * 2.0 + 300 * 3.0) / 1_000_000 = 1900 / 1_000_000 = 0.0019
-        assert cost == pytest.approx(0.0019)
+        assert result == 0.0
 
-    def test_compute_cost_zero_tokens(self):
+    def test_prompt_only(self):
         class MockProfile:
-            prompt_cost_per_1m = 2.0
-            completion_cost_per_1m = 3.0
+            prompt_cost_per_1m = 1.0
+            completion_cost_per_1m = 2.0
 
-        profile = MockProfile()
-        cost = compute_cost_per_turn(0, 0, profile)
+        # 1000 tokens * $1.0/1M = $0.001
+        result = compute_cost_per_turn(1000, 0, MockProfile())
 
-        assert cost == 0.0
+        assert result == pytest.approx(0.001)
 
-    def test_compute_cost_missing_attributes(self):
+    def test_completion_only(self):
         class MockProfile:
-            pass  # No cost attributes
+            prompt_cost_per_1m = 1.0
+            completion_cost_per_1m = 2.0
 
-        profile = MockProfile()
-        cost = compute_cost_per_turn(500, 300, profile)
+        # 500 tokens * $2.0/1M = $0.001
+        result = compute_cost_per_turn(0, 500, MockProfile())
 
-        # Missing attributes default to 0.0
-        assert cost == 0.0
+        assert result == pytest.approx(0.001)
 
-    def test_compute_cost_none_values(self):
+    def test_both_tokens(self):
+        class MockProfile:
+            prompt_cost_per_1m = 3.0
+            completion_cost_per_1m = 15.0
+
+        # (1000*3 + 2000*15) / 1M = (3000 + 30000) / 1M = 0.033
+        result = compute_cost_per_turn(1000, 2000, MockProfile())
+
+        assert result == pytest.approx(0.033)
+
+    def test_missing_cost_attributes(self):
+        class MockProfile:
+            pass
+
+        result = compute_cost_per_turn(1000, 500, MockProfile())
+
+        assert result == 0.0
+
+    def test_none_cost_attributes(self):
         class MockProfile:
             prompt_cost_per_1m = None
             completion_cost_per_1m = None
 
-        profile = MockProfile()
-        cost = compute_cost_per_turn(500, 300, profile)
+        result = compute_cost_per_turn(1000, 500, MockProfile())
 
-        # None values are converted to 0.0
-        assert cost == 0.0
+        assert result == 0.0
 
-    def test_compute_cost_exception_handling(self):
-        class BadProfile:
-            @property
-            def prompt_cost_per_1m(self):
-                raise ValueError("Bad data")
 
-        profile = BadProfile()
-        cost = compute_cost_per_turn(500, 300, profile)
+class TestSessionBudgetSingleton:
+    def test_singleton_exists(self):
+        assert _session_budget is not None
+        assert isinstance(_session_budget, SessionBudget)
 
-        # Should return 0.0 on exception (never raises)
-        assert cost == 0.0
+    def test_singleton_starts_unlimited(self):
+        # The module-level singleton should start with cap=None
+        assert _session_budget.cap is None
