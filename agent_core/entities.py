@@ -47,9 +47,7 @@ def enrich_exception_with_traceback(exc: Exception) -> None:
     """Attach traceback context to an exception for richer diagnostics."""
     import traceback
 
-    setattr(exc, "__traceback__", traceback.format_exc())
-    if not hasattr(exc, "_agent_trace"):
-        setattr(exc, "_agent_trace", traceback.format_exc())
+    # Store the formatted traceback as a string attribute (not __traceback__)
     if not hasattr(exc, "_agent_trace"):
         setattr(exc, "_agent_trace", traceback.format_exc())
 
