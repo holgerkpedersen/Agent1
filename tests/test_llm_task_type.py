@@ -1,192 +1,112 @@
-"""Characterization tests for agent_core.llm.task_type."""
+"""Characterization tests for agent_core.llm.task_type.
 
-from __future__ import annotations
+Pins the observable contract of:
+- infer_task_type function (keyword/heuristic classifier)
+- _RULES ordering and keyword matching
+"""
 
 from agent_core.llm.task_type import infer_task_type, TaskType
 
 
-class TestInferTaskTypeFix:
-    def test_fix_keyword(self):
-        result = infer_task_type("fix the bug")
-        assert result == TaskType.FIX
+class TestInferTaskType:
+    """Characterization tests for infer_task_type function."""
 
-    def test_error_keyword(self):
-        result = infer_task_type("there is an error in the code")
-        assert result == TaskType.FIX
+    def test_fix_keywords(self):
+        assert infer_task_type("fix the bug") == TaskType.FIX
+        assert infer_task_type("error in code") == TaskType.FIX
+        assert infer_task_type("there's a bug here") == TaskType.FIX
+        assert infer_task_type("traceback shows crash") == TaskType.FIX
+        assert infer_task_type("regression detected") == TaskType.FIX
+        assert infer_task_type("failing test suite") == TaskType.FIX
+        assert infer_task_type("application crash") == TaskType.FIX
 
-    def test_bug_keyword(self):
-        result = infer_task_type("found a bug")
-        assert result == TaskType.FIX
+    def test_analyze_keywords(self):
+        assert infer_task_type("run the test suite") == TaskType.ANALYZE
+        assert infer_task_type("pytest coverage report") == TaskType.ANALYZE
+        assert infer_task_type("analyze this code") == TaskType.ANALYZE
+        assert infer_task_type("investigate the issue") == TaskType.ANALYZE
+        assert infer_task_type("explain how this works") == TaskType.ANALYZE
+        assert infer_task_type("why does this fail") == TaskType.ANALYZE
+        assert infer_task_type("read the documentation") == TaskType.ANALYZE
 
-    def test_traceback_keyword(self):
-        result = infer_task_type("got a traceback")
-        assert result == TaskType.FIX
+    def test_optimize_keywords(self):
+        assert infer_task_type("optimize performance") == TaskType.OPTIMIZE
+        assert infer_task_type("reduce latency") == TaskType.OPTIMIZE
+        assert infer_task_type("speed up the algorithm") == TaskType.OPTIMIZE
+        assert infer_task_type("performance is slow") == TaskType.OPTIMIZE
 
-    def test_regression_keyword(self):
-        result = infer_task_type("this is a regression")
-        assert result == TaskType.FIX
+    def test_implement_keywords(self):
+        assert infer_task_type("implement new feature") == TaskType.IMPLEMENT
+        assert infer_task_type("add user authentication") == TaskType.IMPLEMENT
+        assert infer_task_type("create a new module") == TaskType.IMPLEMENT
+        assert infer_task_type("build the API") == TaskType.IMPLEMENT
+        assert infer_task_type("write documentation") == TaskType.IMPLEMENT
 
-    def test_failing_keyword(self):
-        result = infer_task_type("the test is failing")
-        assert result == TaskType.FIX
+    def test_workflow_keywords(self):
+        assert infer_task_type("set up workflow") == TaskType.WORKFLOW
+        # "create" matches IMPLEMENT rule first, so use a different trigger
+        assert infer_task_type("pipeline orchestration") == TaskType.WORKFLOW
+        assert infer_task_type("chain the steps") == TaskType.WORKFLOW
 
-    def test_crash_keyword(self):
-        result = infer_task_type("app crash on startup")
-        assert result == TaskType.FIX
+    def test_perf_tuning_keywords(self):
+        assert infer_task_type("tune the parameters") == TaskType.PERF_TUNING
+        assert infer_task_type("profile the code") == TaskType.PERF_TUNING
+        # "performance" matches OPTIMIZE rule first, so use a different trigger
+        assert infer_task_type("benchmark the results") == TaskType.PERF_TUNING
 
-
-class TestInferTaskTypeAnalyze:
-    def test_test_keyword(self):
-        result = infer_task_type("run the tests")
-        assert result == TaskType.ANALYZE
-
-    def test_pytest_keyword(self):
-        result = infer_task_type("pytest failed")
-        assert result == TaskType.ANALYZE
-
-    def test_coverage_keyword(self):
-        result = infer_task_type("check coverage")
-        assert result == TaskType.ANALYZE
-
-    def test_analyze_keyword(self):
-        result = infer_task_type("analyze this code")
-        assert result == TaskType.ANALYZE
-
-    def test_investigate_keyword(self):
-        result = infer_task_type("investigate the issue")
-        assert result == TaskType.ANALYZE
-
-    def test_explain_keyword(self):
-        result = infer_task_type("explain how this works")
-        assert result == TaskType.ANALYZE
-
-    def test_why_keyword(self):
-        result = infer_task_type("why is this happening")
-        assert result == TaskType.ANALYZE
-
-    def test_read_keyword(self):
-        result = infer_task_type("read the documentation")
-        assert result == TaskType.ANALYZE
-
-
-class TestInferTaskTypeOptimize:
-    def test_optimize_keyword(self):
-        result = infer_task_type("optimize the algorithm")
-        assert result == TaskType.OPTIMIZE
-
-    def test_slow_keyword(self):
-        result = infer_task_type("it's slow")
-        assert result == TaskType.OPTIMIZE
-
-    def test_latency_keyword(self):
-        result = infer_task_type("reduce latency")
-        assert result == TaskType.OPTIMIZE
-
-    def test_speed_up_keyword(self):
-        result = infer_task_type("speed up the response")
-        assert result == TaskType.OPTIMIZE
-
-    def test_performance_keyword(self):
-        result = infer_task_type("performance is bad")
-        assert result == TaskType.OPTIMIZE
-
-
-class TestInferTaskTypeImplement:
-    def test_implement_keyword(self):
-        result = infer_task_type("implement a new feature")
-        assert result == TaskType.IMPLEMENT
-
-    def test_add_keyword(self):
-        result = infer_task_type("add a button")
-        assert result == TaskType.IMPLEMENT
-
-    def test_create_keyword(self):
-        result = infer_task_type("create a new module")
-        assert result == TaskType.IMPLEMENT
-
-    def test_feature_keyword(self):
-        result = infer_task_type("add feature X")
-        assert result == TaskType.IMPLEMENT
-
-    def test_build_keyword(self):
-        result = infer_task_type("build the UI")
-        assert result == TaskType.IMPLEMENT
-
-    def test_write_keyword(self):
-        result = infer_task_type("write a function")
-        assert result == TaskType.IMPLEMENT
-
-
-class TestInferTaskTypeWorkflow:
-    def test_workflow_keyword(self):
-        result = infer_task_type("set up workflow")
-        assert result == TaskType.WORKFLOW
-
-    def test_pipeline_keyword(self):
-        # "pipeline" alone should match WORKFLOW
-        result = infer_task_type("pipeline")
-        assert result == TaskType.WORKFLOW
-
-    def test_chain_keyword(self):
-        result = infer_task_type("chain the steps")
-        assert result == TaskType.WORKFLOW
-
-
-class TestInferTaskTypePerfTuning:
-    def test_tune_keyword(self):
-        result = infer_task_type("tune the parameters")
-        assert result == TaskType.PERF_TUNING
-
-    def test_profile_keyword(self):
-        result = infer_task_type("profile the code")
-        assert result == TaskType.PERF_TUNING
-
-    def test_benchmark_keyword(self):
-        # "benchmark" alone should match PERF_TUNING (no OPTIMIZE keywords)
-        result = infer_task_type("benchmark")
-        assert result == TaskType.PERF_TUNING
-
-
-class TestInferTaskTypeDefault:
     def test_default_analyze(self):
-        # No keywords match, should default to ANALYZE
-        result = infer_task_type("hello world")
-        assert result == TaskType.ANALYZE
+        # No keywords matched -> default to ANALYZE
+        assert infer_task_type("hello world") == TaskType.ANALYZE
+        assert infer_task_type("random text") == TaskType.ANALYZE
+        assert infer_task_type("") == TaskType.ANALYZE
 
-    def test_empty_string(self):
-        result = infer_task_type("")
-        assert result == TaskType.ANALYZE
+    def test_case_insensitive(self):
+        # Keywords should match regardless of case
+        assert infer_task_type("FIX THE BUG") == TaskType.FIX
+        assert infer_task_type("Optimize Performance") == TaskType.OPTIMIZE
+        assert infer_task_type("IMPLEMENT FEATURE") == TaskType.IMPLEMENT
+
+    def test_rule_ordering_fix_beats_others(self):
+        # FIX keywords should win even if other keywords present
+        assert infer_task_type("fix the failing test") == TaskType.FIX
+        assert infer_task_type("error in optimize function") == TaskType.FIX
+
+    def test_rule_ordering_test_before_analyze(self):
+        # Test/coverage keywords checked before generic analyze
+        assert infer_task_type("test coverage") == TaskType.ANALYZE
+        assert infer_task_type("pytest analyze") == TaskType.ANALYZE
 
     def test_none_input(self):
-        result = infer_task_type(None)
-        assert result == TaskType.ANALYZE
+        # None should be treated as empty string -> default ANALYZE
+        assert infer_task_type(None) == TaskType.ANALYZE  # type: ignore
 
-
-class TestInferTaskTypePrecedence:
-    def test_fix_beats_analyze(self):
-        # "fix" should win over "test" even if both present
-        result = infer_task_type("fix the failing test")
-        assert result == TaskType.FIX
-
-    def test_first_match_wins(self):
-        # Rules are ordered, first match wins - "optimize" before "implement"
-        result = infer_task_type("implement and optimize")
-        assert result == TaskType.OPTIMIZE
-
-
-class TestInferTaskTypeOptionalParams:
-    def test_mutated_files_param_ignored(self):
-        # mutated_files is accepted but doesn't affect keyword matching
-        result = infer_task_type(
-            "fix the bug",
-            mutated_files=["file1.py", "file2.py"]
+    def test_mutated_files_ignored(self):
+        # mutated_files parameter is accepted but not used in current implementation
+        assert (
+            infer_task_type("implement feature", mutated_files=["file.py"])
+            == TaskType.IMPLEMENT
         )
-        assert result == TaskType.FIX
 
-    def test_command_param_ignored(self):
-        # command is accepted but doesn't affect keyword matching
-        result = infer_task_type(
-            "analyze code",
-            command="/test"
+    def test_command_ignored(self):
+        # command parameter is accepted but not used in current implementation
+        assert infer_task_type("fix bug", command="/analyze") == TaskType.FIX
+
+    def test_partial_keyword_match(self):
+        # Keywords are matched as substrings, not whole words
+        assert infer_task_type("prefix the data") == TaskType.FIX  # "fix" in "prefix"
+        assert infer_task_type("investigate deeply") == TaskType.ANALYZE
+
+    def test_multiple_keywords_first_match_wins(self):
+        # When multiple rules match, the first rule in _RULES order wins
+        # FIX comes before ANALYZE, so "fix" wins over "test"
+        assert infer_task_type("fix and test") == TaskType.FIX
+        # OPTIMIZE comes before IMPLEMENT
+        assert infer_task_type("optimize and implement") == TaskType.OPTIMIZE
+
+    def test_keyword_with_surrounding_text(self):
+        # Keywords can appear anywhere in the text
+        assert infer_task_type("please fix this issue now") == TaskType.FIX
+        assert (
+            infer_task_type("I need to optimize the database query")
+            == TaskType.OPTIMIZE
         )
-        assert result == TaskType.ANALYZE
