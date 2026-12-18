@@ -1,3 +1,38 @@
+## 2026-12-18 - test(commands): characterization suite for the `subagent` REPL command
+
+**Change**: added `tests/test_subagent_cmd.py` (28 tests) covering
+`agent_core/commands/subagent_cmd.py`, which had **no** test reference anywhere
+in `tests/` or `agent_core/tests/`. The module went from 0% to **99%** (142
+statements, 1 miss: line 30, the `if TYPE_CHECKING:` import of `Agent`).
+
+Covered: dispatch (no args and blank-only args -> help text, unknown
+subcommand -> hint naming the offending word, both return `True` so the REPL
+keeps running) and the registered `name`/`help_text`; `roles` (lists every role
+from the registry, and a failing `validate_roles()` prints the problems and
+stops before the listing); `create` (usage when the name is missing, `--role` /
+`--workspace` flag parsing forwarded verbatim to `agent.spawn_subagent`,
+`--role auto` degrading to `planner` because no task text is available yet, an
+unknown role rejected **before** any spawn, an unrecognized argument aborting,
+and the registration in `agent._subagents`); `run` (usage when the task is
+missing, a missing subagent reporting instead of raising, the task tail
+re-joined into one string, and the regression this rewrite fixed — `respond()`
+is really awaited, asserted via a flag set only after the `await`); `list`
+(empty-registry message, turn counter `len(conversation) // 2`, `empty` marker);
+`summary` (usage, missing name, the cyan/green/blue/plain line branches);
+`reset` (usage, missing name, `subagent.reset()` actually called); and `route`
+(routing table when the issue is empty, `Suggested role:` + next-step hint when
+it is not).
+
+**Reason**: `subagent` is registered in `cli/interactive.py` and manages
+subagents that run with their own tool whitelist and turn cap. Nothing pinned
+that an unknown role cannot spawn a subagent, that `run` awaits the model call
+(the bug the async rewrite fixed), or that every missing-argument path degrades
+to a message instead of an exception. ANSI colour codes are stripped in the
+assertions so the tests hold with and without a TTY.
+
+**Verification**: `python -m pytest tests/test_subagent_cmd.py -q` -> 28 passed
+in 7.78s, `agent_core\commands\subagent_cmd.py 142 1 99%   30`.
+
 ## 2026-12-18 - test(commands): characterization suite for the `issue` REPL command
 
 **Change**: added `tests/test_issue_cmd.py` (39 tests) covering
