@@ -1,6 +1,6 @@
 """Characterization tests for agent_core.exceptions.
 
-Covers all exception classes and their attributes.
+Covers all exception classes and their inheritance/attributes.
 """
 
 from __future__ import annotations
@@ -21,26 +21,23 @@ class TestAgentBaseError:
     def test_is_exception(self):
         assert issubclass(AgentBaseError, Exception)
 
-    def test_can_be_raised_and_caught(self):
+    def test_can_raise_and_catch_as_base(self):
         with pytest.raises(AgentBaseError):
-            raise AgentBaseError("test error")
+            raise AgentBaseError("base error")
 
     def test_message_preserved(self):
-        err = AgentBaseError("custom message")
-        assert str(err) == "custom message"
+        err = AgentBaseError("some message")
+        assert str(err) == "some message"
 
 
 class TestFileOperationError:
-    def test_is_agent_base_error(self):
+    def test_inherits_from_base(self):
         assert issubclass(FileOperationError, AgentBaseError)
 
     def test_stores_path(self):
-        err = FileOperationError("file not found", path="/some/path")
-        assert err.path == "/some/path"
-
-    def test_message_preserved(self):
-        err = FileOperationError("operation failed")
-        assert str(err) == "operation failed"
+        err = FileOperationError("file not found", path="/tmp/x.txt")
+        assert err.path == "/tmp/x.txt"
+        assert str(err) == "file not found"
 
     def test_path_defaults_to_none(self):
         err = FileOperationError("no path given")
@@ -48,49 +45,48 @@ class TestFileOperationError:
 
 
 class TestSecurityViolationError:
-    def test_is_agent_base_error(self):
+    def test_inherits_from_base(self):
         assert issubclass(SecurityViolationError, AgentBaseError)
 
-    def test_can_be_raised(self):
+    def test_can_raise(self):
         with pytest.raises(SecurityViolationError):
-            raise SecurityViolationError("unauthorized access")
+            raise SecurityViolationError("blocked")
 
 
 class TestConfigurationError:
-    def test_is_agent_base_error(self):
+    def test_inherits_from_base(self):
         assert issubclass(ConfigurationError, AgentBaseError)
 
-    def test_can_be_raised(self):
+    def test_can_raise(self):
         with pytest.raises(ConfigurationError):
-            raise ConfigurationError("invalid config")
+            raise ConfigurationError("bad config")
 
 
 class TestToolExecutionError:
-    def test_is_agent_base_error(self):
+    def test_inherits_from_base(self):
         assert issubclass(ToolExecutionError, AgentBaseError)
 
     def test_stores_tool_name(self):
-        err = ToolExecutionError("my_tool", "timeout occurred")
-        assert err.tool_name == "my_tool"
+        err = ToolExecutionError("read_file", "permission denied")
+        assert err.tool_name == "read_file"
 
-    def test_message_includes_tool_name(self):
-        err = ToolExecutionError("search", "not found")
-        assert "search" in str(err)
-        assert "not found" in str(err)
+    def test_message_format(self):
+        err = ToolExecutionError("write_file", "disk full")
+        assert str(err) == "Tool 'write_file' failed: disk full"
 
 
 class TestSemanticIndexError:
-    def test_is_agent_base_error(self):
+    def test_inherits_from_base(self):
         assert issubclass(SemanticIndexError, AgentBaseError)
 
-    def test_can_be_raised(self):
+    def test_can_raise(self):
         with pytest.raises(SemanticIndexError):
-            raise SemanticIndexError("index corrupted")
+            raise SemanticIndexError("index failed")
 
 
 class TestAllExports:
-    def test_all_list_contains_expected(self):
-        from agent_core import exceptions
+    def test_all_list_contains_expected_names(self):
+        import agent_core.exceptions as exc_mod
 
         expected = {
             "AgentBaseError",
@@ -101,4 +97,4 @@ class TestAllExports:
             "SemanticIndexError",
             "ErrorHandlerResult",
         }
-        assert set(exceptions.__all__) == expected
+        assert set(exc_mod.__all__) == expected
