@@ -189,3 +189,18 @@ class TestRetryPolicyExecuteWithRetry:
         result = await policy.execute_with_retry(add, 2, 3, scale=10)
 
         assert result == 50
+
+
+class TestRetryPolicyEdgeCases:
+    """Cover the RuntimeError fallback on line 94."""
+
+    @pytest.mark.asyncio
+    async def test_max_retries_zero_raises_runtime_error(self):
+        """When max_retries=0, the loop never executes and last_error is None."""
+        policy = RetryPolicy(max_retries=0, base_delay=0.01)
+
+        async def always_fail():
+            raise TimeoutError("should not reach here")
+
+        with pytest.raises(RuntimeError, match="all retries exhausted"):
+            await policy.execute_with_retry(always_fail)
