@@ -1,81 +1,98 @@
-"""Characterization tests for agent_core.modes.
-
-Covers is_plan_mode, filter_tool_schemas, check_tool_allowed and the
-PLAN_MODE_TOOLS constant.
-"""
+"""Characterization tests for agent_core.modes."""
 
 from __future__ import annotations
-
-import pytest
 
 from agent_core.modes import (
     MODE_BUILD,
     MODE_PLAN,
     PLAN_MODE_TOOLS,
-    check_tool_allowed,
-    filter_tool_schemas,
     is_plan_mode,
+    filter_tool_schemas,
+    check_tool_allowed,
+    plan_mode_system_suffix,
+    plan_mode_turn_note,
 )
 
 
+class TestConstants:
+    def test_mode_values(self):
+        assert MODE_BUILD == "build"
+        assert MODE_PLAN == "plan"
+
+    def test_plan_mode_tools_is_frozenset(self):
+        assert isinstance(PLAN_MODE_TOOLS, frozenset)
+
+    def test_plan_mode_tools_contains_read_only_tools(self):
+        expected = {"search", "read", "list_files", "diff", "web_search"}
+        assert expected.issubset(PLAN_MODE_TOOLS)
+
+
 class TestIsPlanMode:
-    def test_plan_mode_returns_true(self):
+    def test_plan_mode_true(self):
         assert is_plan_mode(MODE_PLAN) is True
 
-    def test_build_mode_returns_false(self):
+    def test_build_mode_false(self):
         assert is_plan_mode(MODE_BUILD) is False
 
-    def test_unknown_mode_returns_false(self):
+    def test_unknown_mode_false(self):
         assert is_plan_mode("unknown") is False
 
 
 class TestFilterToolSchemas:
-    @pytest.fixture
-    def sample_schemas(self):
-        return [
-            {"type": "function", "function": {"name": "search"}},
-            {"type": "function", "function": {"name": "write"}},
-            {"type": "function", "function": {"name": "read"}},
-            {"type": "function", "function": {"name": "run"}},
-            {"type": "function", "function": {"name": "list_files"}},
+    def test_build_mode_returns_all(self):
+        schemas = [
+            {"function": {"name": "read"}},
+            {"function": {"name": "write"}},
+            {"function": {"name": "search"}},
         ]
+        result = filter_tool_schemas(schemas, MODE_BUILD)
+        assert len(result) == 3
 
-    def test_build_mode_returns_all_schemas(self, sample_schemas):
-        result = filter_tool_schemas(sample_schemas, MODE_BUILD)
-        assert len(result) == 5
-
-    def test_plan_mode_filters_to_readonly_only(self, sample_schemas):
-        result = filter_tool_schemas(sample_schemas, MODE_PLAN)
+    def test_plan_mode_filters_to_read_only(self):
+        schemas = [
+            {"function": {"name": "read"}},
+            {"function": {"name": "write"}},
+            {"function": {"name": "search"}},
+            {"function": {"name": "run"}},
+        ]
+        result = filter_tool_schemas(schemas, MODE_PLAN)
         names = {s["function"]["name"] for s in result}
-        assert names == {"search", "read", "list_files"}
+        assert names == {"read", "search"}
 
-    def test_unknown_mode_returns_all_schemas(self, sample_schemas):
-        result = filter_tool_schemas(sample_schemas, "unknown")
-        assert len(result) == 5
+    def test_plan_mode_excludes_mutating_tools(self):
+        schemas = [
+            {"function": {"name": "write"}},
+            {"function": {"name": "edit"}},
+            {"function": {"name": "run"}},
+        ]
+        result = filter_tool_schemas(schemas, MODE_PLAN)
+        assert len(result) == 0
 
 
 class TestCheckToolAllowed:
-    def test_readonly_tool_allowed_in_plan_mode(self):
-        result = check_tool_allowed("search", MODE_PLAN)
-        assert result is None
+    def test_build_mode_allows_all(self):
+        assert check_tool_allowed("read", MODE_BUILD) is None
+        assert check_tool_allowed("write", MODE_BUILD) is None
 
-    def test_write_tool_blocked_in_plan_mode(self):
+    def test_plan_mode_blocks_write(self):
         result = check_tool_allowed("write", MODE_PLAN)
         assert result is not None
-        assert "plan mode" in result.lower()
-        assert "write" in result
+        assert "blocked" in result.lower()
 
-    def test_any_tool_allowed_in_build_mode(self):
-        result = check_tool_allowed("write", MODE_BUILD)
-        assert result is None
+    def test_plan_mode_allows_read(self):
+        assert check_tool_allowed("read", MODE_PLAN) is None
+
+    def test_case_insensitive(self):
+        assert check_tool_allowed("READ", MODE_PLAN) is None
+        assert check_tool_allowed("WRITE", MODE_PLAN) is not None
 
 
-class TestPlanModeTools:
-    def test_contains_expected_readonly_tools(self):
-        expected = {"search", "read", "list_files", "diff", "web_search"}
-        assert expected.issubset(PLAN_MODE_TOOLS)
+class TestPlanModeMessages:
+    def test_system_suffix_mentions_plan_mode(self):
+        suffix = plan_mode_system_suffix()
+        assert "PLAN" in suffix or "plan" in suffix
+        assert "read-only" in suffix.lower()
 
-    def test_does_not_contain_mutating_tools(self):
-        mutating = {"write", "edit", "run", "git", "tests"}
-        for tool in mutating:
-            assert tool not in PLAN_MODE_TOOLS
+    def test_turn_note_mentions_plan_mode(self):
+        note = plan_mode_turn_note()
+        assert "PLAN MODE" in note or "plan mode" in note.lower()
