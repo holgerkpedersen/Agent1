@@ -1,6 +1,8 @@
 """Characterization tests for agent_core.llm.model_profiles."""
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from agent_core.llm.model_profiles import (
@@ -12,6 +14,26 @@ from agent_core.llm.model_profiles import (
     list_profiles,
     save_profile,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clean_profiles_file():
+    """Ensure profiles.json is clean before and after every test."""
+    from agent_core.llm import model_profiles
+
+    # Snapshot state before test
+    saved_path = model_profiles._PROFILES_FILE
+    had_file = os.path.exists(saved_path)
+    original_content = open(saved_path).read() if had_file else None
+
+    yield  # run the test
+
+    # Restore state after test
+    if had_file:
+        with open(saved_path, "w") as f:
+            f.write(original_content)
+    elif os.path.exists(saved_path):
+        os.remove(saved_path)
 
 
 class TestProfileMetadata:
