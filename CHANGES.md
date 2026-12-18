@@ -1,3 +1,28 @@
+## 2026-12-19 - test(llm): characterization suite for db_io sqlite store
+
+**Change**: added `tests/test_llm_db_io.py` (53 tests) covering
+`agent_core/llm/db_io.py`, which had no direct test references anywhere in
+`tests/`.
+
+Covered: both table schemas (`prompt_templates`, `prompt_metrics`) and
+`init_db()` idempotency; the full template CRUD path (`save_template`,
+`load_template`, `update_template`, `get_template_by_id`, `delete_template`);
+version helpers (`get_latest_version`, `list_versions`); both `list_*`
+functions in all three filter branches; both `delete_all_*` functions; the
+metrics CRUD path including missing-key defaults; and cross-table isolation.
+
+**Reason**: `db_io` is live code -- `agent_core/llm/prompt_cache.py` imports
+`get_latest_version`, `list_templates`, `load_template` and `save_template`
+from it. It was the largest untested module in `agent_core/llm/` after the
+previous round and is cheap to pin: pure sqlite, no network, no LLM calls.
+
+A session-scoped `db` fixture points `db_io.DB_FILE` at a `tmp_path` file via
+`monkeypatch`, so the real `agent_memory.db` in the workspace root is never
+opened or modified (verified: its mtime is unchanged by the run).
+
+**Verification**: `python -m pytest tests/test_llm_db_io.py -q --no-cov` ->
+53 passed in 7.27s.
+
 ## 2026-12-18 - fix(test): unique test basenames so collection stops aborting
 
 **Change**: renamed four root-level test modules that collided with same-named files in `tests/unit/`:
