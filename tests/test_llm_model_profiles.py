@@ -164,3 +164,93 @@ class TestBuiltinProfiles:
         assert profile.max_tokens == 50000
         assert profile.prompt_cost_per_1m == 0.50
         assert profile.completion_cost_per_1m == 1.50
+
+
+class TestSaveAndDeleteProfile:
+    """Cover save_profile, delete_profile and the user-profile persistence path."""
+
+    def test_save_and_retrieve_user_profile(self, tmp_path, monkeypatch):
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "profiles.json"
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        # Reset user profiles so we start clean
+        mp._user_profiles.clear()
+
+        profile = ProfileMetadata(
+            name="my-custom",
+            description="Custom test profile",
+            temperature=0.42,
+        )
+        mp.save_profile(profile)
+
+        # Should be retrievable now
+        got = mp.get_profile("my-custom")
+        assert got.name == "my-custom"
+        assert got.temperature == 0.42
+
+        # Cleanup
+        mp.delete_profile("my-custom")
+
+    def test_delete_builtin_returns_false(self, tmp_path, monkeypatch):
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "profiles.json"
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        mp._user_profiles.clear()
+
+        assert mp.delete_profile("fast-codegen") is False
+
+    def test_delete_nonexistent_returns_false(self, tmp_path, monkeypatch):
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "profiles.json"
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        mp._user_profiles.clear()
+
+        assert mp.delete_profile("no-such-profile") is False
+
+    def test_save_persists_to_disk(self, tmp_path, monkeypatch):
+        import json
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "profiles.json"
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        mp._user_profiles.clear()
+
+        profile = ProfileMetadata(name="disk-test", temperature=0.9)
+        mp.save_profile(profile)
+
+        assert fake_file.exists()
+        data = json.loads(fake_file.read_text())
+        assert "disk-test" in data
+        assert data["disk-test"]["temperature"] == 0.9
+
+        # Cleanup
+        mp.delete_profile("disk-test")
+
+    def test_load_user_profiles_handles_missing_file(
+        self, tmp_path, monkeypatch
+    ):
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "nonexistent.json"
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        mp._user_profiles.clear()
+
+        # Should not raise; _load_user_profiles sets empty dict on missing file
+        mp._load_user_profiles()
+        assert mp._user_profiles == {}
+
+    def test_load_user_profiles_handles_bad_json(
+        self, tmp_path, monkeypatch
+    ):
+        import agent_core.llm.model_profiles as mp
+
+        fake_file = tmp_path / "bad.json"
+        fake_file.write_text("NOT JSON", encoding="utf-8")
+        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
+        mp._user_profiles.clear()
+
+        mp._load_user_profiles()
+        assert mp._user_profiles == {}
