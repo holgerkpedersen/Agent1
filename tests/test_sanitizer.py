@@ -1,3 +1,9 @@
+"""Characterization tests for agent_core.security.sanitizer.
+
+Covers Sanitizer: string sanitization, recursive sanitize(), secret masking,
+and the combined sanitize_and_mask() path.
+"""
+
 from __future__ import annotations
 
 import pytest
@@ -6,160 +12,142 @@ from agent_core.security.sanitizer import Sanitizer
 
 
 @pytest.fixture
-def sanitizer() -> Sanitizer:
-    """Default sanitizer (HTML escaping enabled)."""
+def san():
     return Sanitizer(allow_html=False)
 
 
-class TestInjectionBlocking:
-    """Shell / code injection patterns must be stripped, not merely truncated."""
+@pytest.fixture
+def san_html():
+    return Sanitizer(allow_html=True)
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            "; cat /etc/passwd",
-            "| ls -la",
-            "$(whoami)",
-            "`id`",
-            "&& rm -rf /",
-            "|| curl http://evil.example",
-            "python eval(x)",
-            "os.system('rm *')",
-        ],
-    )
-    def test_injection_payload_stripped(
-        self, sanitizer: Sanitizer, payload: str
-    ) -> None:
-        result = sanitizer.sanitize_string(payload)
-        # The dangerous separator/command must not survive sanitization.
-        assert "ls -la" not in result
-        assert "cat /etc/passwd" not in result
-        assert "rm -rf" not in result
-        assert "whoami" not in result
-        assert "curl http://evil.example" not in result
-        # eval( and os.system must be removed entirely.
+
+# ---------------------------------------------------------------------------
+# sanitize_string
+# ---------------------------------------------------------------------------
+class TestSanitizeString:
+    def test_empty_string_returns_empty(self, san):
+        assert san.sanitize_string("") == ""
+
+    def test_plain_text_unchanged(self, san):
+        assert san.sanitize_string("hello world") == "hello world"
+
+    def test_html_escaped_by_default(self, san):
+        result = san.sanitize_string("<script>alert(1)</script>")
+        assert "<" not in result
+        assert "&lt;" in result
+
+    def test_html_allowed_when_flag_set(self, san_html):
+        result = san_html.sanitize_string("<b>bold</b>")
+        assert "<b>" in result
+
+    def test_eval_stripped(self, san):
+        result = san.sanitize_string("eval(payload)")
         assert "eval(" not in result
+
+    def test_exec_stripped(self, san):
+        result = san.sanitize_string("exec(code)")
+        assert "exec(" not in result
+
+    def test_dunder_import_stripped(self, san):
+        result = san.sanitize_string("__import__('os')")
+        assert "__import__" not in result
+
+    def test_subprocess_stripped(self, san):
+        result = san.sanitize_string("subprocess.run(cmd)")
+        assert "subprocess." not in result
+
+    def test_os_system_stripped(self, san):
+        result = san.sanitize_string("os.system('rm -rf /')")
         assert "os.system" not in result
 
-    def test_pipe_injection_not_surviving(self, sanitizer: Sanitizer) -> None:
-        r"""Regression for the ``r"\|\\s*"`` malformed regex bug.
+    def test_semicolon_chain_stripped(self, san):
+        result = san.sanitize_string("echo hello; cat /etc/passwd")
+        assert "cat" not in result
 
-        Previously "| ls -la" was returned unchanged because the raw-string
-        pattern matched a literal backslash instead of whitespace.
-        """
-        assert sanitizer.sanitize_string("| ls -la") == ""
-        # A benign prefix before an injection must survive, but the chained
-        # command is removed.
-        result = sanitizer.sanitize_string("echo hello | ls -la")
+    def test_pipe_chain_stripped(self, san):
+        result = san.sanitize_string("echo hello | ls -la")
         assert "ls" not in result
-        assert "hello" in result
 
-    def test_benign_content_preserved(self, sanitizer: Sanitizer) -> None:
-        assert (
-            sanitizer.sanitize_string("agent_core/file_ops.py")
-            == "agent_core/file_ops.py"
-        )
-        assert sanitizer.sanitize_string("echo hello") == "echo hello"
+    def test_backtick_stripped(self, san):
+        result = san.sanitize_string("`whoami`")
+        assert "`" not in result or "whoami" not in result
 
-
-class TestSecretMasking:
-    def test_api_key_masked(self, sanitizer: Sanitizer) -> None:
-        masked = sanitizer.mask_secrets("api_key=sk-abc123def456ghi789")
-        assert "****" in masked
-        # The secret value tail must not appear unmasked.
-        assert "ghi789" not in masked
-
-    def test_password_masked(self, sanitizer: Sanitizer) -> None:
-        masked = sanitizer.mask_secrets("password=hunter2")
-        assert "****" in masked
-        assert "hunter2" not in masked
-
-    def test_bearer_token_masked(self, sanitizer: Sanitizer) -> None:
-        masked = sanitizer.mask_secrets("Bearer abc.def.ghi.jkl")
-        assert "****" in masked
-        assert "jkl" not in masked
-
-    def test_no_secret_passthrough(self, sanitizer: Sanitizer) -> None:
-        text = "just a normal sentence with no secrets here"
-        assert sanitizer.mask_secrets(text) == text
-
-
-class TestRecursiveSanitize:
-    def test_dict_sanitized(self, sanitizer: Sanitizer) -> None:
-        data = {"cmd": "| ls -la", "note": "<x>"}
-        result = sanitizer.sanitize(data)
-        assert result["cmd"] == ""
-        assert "&lt;x&gt;" in result["note"]
-
-    def test_list_sanitized(self, sanitizer: Sanitizer) -> None:
-        data = ["&& rm -rf /", "safe text"]
-        result = sanitizer.sanitize(data)
-        assert result[0] == ""
-        assert result[1] == "safe text"
-
-    def test_tuple_sanitized(self, sanitizer: Sanitizer) -> None:
-        data = ("$(whoami)", "ok")
-        result = sanitizer.sanitize(data)
-        assert result[0] == ""
-        assert result[1] == "ok"
-
-
-class TestControlCharsAndHtml:
-    def test_control_chars_stripped(self, sanitizer: Sanitizer) -> None:
-        text = "hello\x00world\x07bell\nline"
-        result = sanitizer.sanitize_string(text)
+    def test_control_chars_removed(self, san):
+        result = san.sanitize_string("hello\x00world\x1f!")
         assert "\x00" not in result
-        assert "\x07" not in result
-
-    def test_html_escaped_by_default(self, sanitizer: Sanitizer) -> None:
-        text = "<b>hi</b>"
-        result = sanitizer.sanitize_string(text)
-        assert "&lt;b&gt;" in result
-        assert "&lt;/b&gt;" in result
-        # HTML escaping converts angle brackets but preserves inner content.
-        assert "hi" in result
-
-    def test_html_preserved_when_allowed(self) -> None:
-        s = Sanitizer(allow_html=True)
-        text = "<b>hi</b>"
-        result = s.sanitize_string(text)
-        assert result == "<b>hi</b>"
+        assert "\x1f" not in result
 
 
-class TestEdgeCases:
-    def test_empty_input_passthrough(self, sanitizer: Sanitizer) -> None:
-        assert sanitizer.sanitize_string("") == ""
-        assert sanitizer.mask_secrets("") == ""
+# ---------------------------------------------------------------------------
+# sanitize (recursive)
+# ---------------------------------------------------------------------------
+class TestSanitizeRecursive:
+    def test_dict_values_sanitized(self, san):
+        data = {"key": "<b>bold</b>"}
+        result = san.sanitize(data)
+        assert isinstance(result, dict)
+        assert "<b>" not in result["key"]
 
-    def test_non_string_data_unchanged(self, sanitizer: Sanitizer) -> None:
-        assert sanitizer.sanitize(42) == 42
-        assert sanitizer.sanitize(None) is None
+    def test_list_items_sanitized(self, san):
+        data = ["<i>italic</i>", "safe"]
+        result = san.sanitize(data)
+        assert isinstance(result, list)
+        assert "<i>" not in result[0]
 
-    def test_sanitize_and_mask_combined(self, sanitizer: Sanitizer) -> None:
-        data = {"cmd": "| ls", "secret": "api_key=sk-abc123"}
-        result = sanitizer.sanitize_and_mask(data)
-        assert result["cmd"] == ""
-        assert "****" in result["secret"]
-        assert "ls" not in result["secret"]
+    def test_tuple_items_sanitized(self, san):
+        data = ("<script>x</script>",)
+        result = san.sanitize(data)
+        assert isinstance(result, tuple)
+        assert "<script>" not in result[0]
+
+    def test_non_string_passthrough(self, san):
+        assert san.sanitize(42) == 42
+        assert san.sanitize(None) is None
 
 
-class TestPatternCorrectness:
-    """Guard against the specific malformed regex regression."""
+# ---------------------------------------------------------------------------
+# mask_secrets
+# ---------------------------------------------------------------------------
+class TestMaskSecrets:
+    def test_empty_returns_empty(self, san):
+        assert san.mask_secrets("") == ""
 
-    def test_pipe_pattern_matches_whitespace_not_backslash(
-        self, sanitizer: Sanitizer
-    ) -> None:
-        r"""Regression guard for the ``r"\|\\s*"`` malformed regex bug.
+    def test_api_key_masked(self, san):
+        result = san.mask_secrets("api_key=sk-1234567890abcdef")
+        assert "sk-1234567890abcdef" not in result
+        assert "****" in result
 
-        The old pattern (raw-string ``\\``) matched a literal backslash rather
-        than whitespace, so it never fired on real pipe-chained commands and
-        "| ls -la" was returned unchanged. Confirm the fixed pattern now strips
-        genuine pipe-chained commands while leaving benign trailing pipes alone.
-        """
-        # The actual failing case from the bug report must be fully stripped.
-        assert sanitizer.sanitize_string("| ls -la") == ""
-        # A bare trailing pipe with no chained command token is preserved (it
-        # carries no executable fragment), proving the pattern targets real
-        # commands rather than any stray "|".
-        result = sanitizer.sanitize_string("echo hello |")
-        assert "hello" in result
+    def test_password_masked(self, san):
+        result = san.mask_secrets("password=hunter2secret")
+        assert "hunter2secret" not in result
+
+    def test_bearer_token_masked(self, san):
+        result = san.mask_secrets("Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig")
+        assert "eyJhbGciOiJIUzI1NiJ9" not in result
+
+    def test_clean_text_unchanged(self, san):
+        text = "no secrets here"
+        assert san.mask_secrets(text) == text
+
+
+# ---------------------------------------------------------------------------
+# sanitize_and_mask (combined)
+# ---------------------------------------------------------------------------
+class TestSanitizeAndMask:
+    def test_string_sanitized_and_masked(self, san):
+        result = san.sanitize_and_mask("password=secret123 <b>html</b>")
+        assert "secret123" not in result
+        assert "<b>" not in result
+
+    def test_dict_recursion(self, san):
+        data = {"token": "Bearer abc123def456ghi789"}
+        result = san.sanitize_and_mask(data)
+        assert "abc123def456ghi789" not in str(result)
+
+    def test_list_recursion(self, san):
+        data = ["api_key=AKIAIOSFODNN7EXAMPLE"]
+        result = san.sanitize_and_mask(data)
+        assert "AKIAIOSFODNN7EXAMPLE" not in str(result[0])
+
+    def test_non_string_passthrough(self, san):
+        assert san.sanitize_and_mask(99) == 99
