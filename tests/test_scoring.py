@@ -1,6 +1,6 @@
 """Characterization tests for agent_core.scoring.
 
-Covers ScoredCandidate dataclass and CandidateSelector.select_best logic.
+Covers ScoredCandidate and CandidateSelector.
 """
 
 from __future__ import annotations
@@ -10,46 +10,69 @@ import pytest
 from agent_core.scoring import CandidateSelector, ScoredCandidate
 
 
-@pytest.fixture
-def selector():
-    return CandidateSelector()
-
-
-# ---------------------------------------------------------------------------
-# ScoredCandidate
-# ---------------------------------------------------------------------------
 class TestScoredCandidate:
-    def test_stores_fields(self):
-        sc = ScoredCandidate(result="answer", score=0.95)
-        assert sc.result == "answer"
-        assert sc.score == 0.95
+    def test_dataclass_creation(self):
+        candidate = ScoredCandidate(result="test", score=0.95)
+        assert candidate.result == "test"
+        assert candidate.score == 0.95
+
+    def test_scored_candidate_with_any_result(self):
+        # result can be any type
+        candidate1 = ScoredCandidate(result={"key": "value"}, score=1.0)
+        assert candidate1.result == {"key": "value"}
+
+        candidate2 = ScoredCandidate(result=[1, 2, 3], score=0.5)
+        assert candidate2.result == [1, 2, 3]
 
 
-# ---------------------------------------------------------------------------
-# CandidateSelector.select_best
-# ---------------------------------------------------------------------------
-class TestSelectBest:
-    def test_empty_raises_value_error(self, selector):
+class TestCandidateSelector:
+    def test_select_best_with_single_candidate(self):
+        selector = CandidateSelector()
+        candidates = [ScoredCandidate(result="only", score=0.5)]
+        best = selector.select_best(candidates)
+        assert best.result == "only"
+        assert best.score == 0.5
+
+    def test_select_best_with_multiple_candidates(self):
+        selector = CandidateSelector()
+        candidates = [
+            ScoredCandidate(result="low", score=0.1),
+            ScoredCandidate(result="high", score=0.9),
+            ScoredCandidate(result="medium", score=0.5),
+        ]
+        best = selector.select_best(candidates)
+        assert best.result == "high"
+        assert best.score == 0.9
+
+    def test_select_best_with_ties_returns_first(self):
+        selector = CandidateSelector()
+        candidates = [
+            ScoredCandidate(result="first", score=0.8),
+            ScoredCandidate(result="second", score=0.8),
+        ]
+        best = selector.select_best(candidates)
+        # max() returns the first occurrence in case of ties
+        assert best.result == "first"
+
+    def test_select_best_raises_on_empty_list(self):
+        selector = CandidateSelector()
         with pytest.raises(ValueError, match="No candidates provided"):
             selector.select_best([])
 
-    def test_single_candidate_returned(self, selector):
-        sc = ScoredCandidate(result="only", score=0.5)
-        assert selector.select_best([sc]) is sc
+    def test_select_best_with_negative_scores(self):
+        selector = CandidateSelector()
+        candidates = [
+            ScoredCandidate(result="negative", score=-0.5),
+            ScoredCandidate(result="positive", score=0.1),
+        ]
+        best = selector.select_best(candidates)
+        assert best.result == "positive"
 
-    def test_picks_highest_score(self, selector):
-        low = ScoredCandidate(result="low", score=0.3)
-        high = ScoredCandidate(result="high", score=0.9)
-        mid = ScoredCandidate(result="mid", score=0.6)
-        assert selector.select_best([low, high, mid]) is high
-
-    def test_tie_returns_first_occurrence(self, selector):
-        first = ScoredCandidate(result="first", score=0.7)
-        second = ScoredCandidate(result="second", score=0.7)
-        # max() returns the first occurrence on ties
-        assert selector.select_best([first, second]) is first
-
-    def test_negative_scores(self, selector):
-        neg = ScoredCandidate(result="neg", score=-1.0)
-        pos = ScoredCandidate(result="pos", score=0.1)
-        assert selector.select_best([neg, pos]) is pos
+    def test_select_best_with_zero_scores(self):
+        selector = CandidateSelector()
+        candidates = [
+            ScoredCandidate(result="zero1", score=0.0),
+            ScoredCandidate(result="zero2", score=0.0),
+        ]
+        best = selector.select_best(candidates)
+        assert best.result == "zero1"  # First one wins

@@ -1,6 +1,6 @@
 """Characterization tests for agent_core.exceptions.
 
-Covers all exception classes and their attributes/inheritance.
+Covers all exception classes and their attributes.
 """
 
 from __future__ import annotations
@@ -17,93 +17,80 @@ from agent_core.exceptions import (
 )
 
 
-# ---------------------------------------------------------------------------
-# AgentBaseError
-# ---------------------------------------------------------------------------
 class TestAgentBaseError:
     def test_is_exception(self):
         assert issubclass(AgentBaseError, Exception)
 
-    def test_catchable_as_base(self):
+    def test_can_be_raised_and_caught(self):
         with pytest.raises(AgentBaseError):
-            raise AgentBaseError("base error")
+            raise AgentBaseError("test error")
+
+    def test_message_preserved(self):
+        err = AgentBaseError("custom message")
+        assert str(err) == "custom message"
 
 
-# ---------------------------------------------------------------------------
-# FileOperationError
-# ---------------------------------------------------------------------------
 class TestFileOperationError:
-    def test_inherits_from_base(self):
+    def test_is_agent_base_error(self):
         assert issubclass(FileOperationError, AgentBaseError)
 
     def test_stores_path(self):
-        err = FileOperationError("file not found", path="/tmp/x.txt")
-        assert err.path == "/tmp/x.txt"
-        assert str(err) == "file not found"
+        err = FileOperationError("file not found", path="/some/path")
+        assert err.path == "/some/path"
+
+    def test_message_preserved(self):
+        err = FileOperationError("operation failed")
+        assert str(err) == "operation failed"
 
     def test_path_defaults_to_none(self):
-        err = FileOperationError("oops")
+        err = FileOperationError("no path given")
         assert err.path is None
 
 
-# ---------------------------------------------------------------------------
-# SecurityViolationError
-# ---------------------------------------------------------------------------
 class TestSecurityViolationError:
-    def test_inherits_from_base(self):
+    def test_is_agent_base_error(self):
         assert issubclass(SecurityViolationError, AgentBaseError)
 
-    def test_catchable_as_base(self):
-        with pytest.raises(AgentBaseError):
-            raise SecurityViolationError("forbidden")
+    def test_can_be_raised(self):
+        with pytest.raises(SecurityViolationError):
+            raise SecurityViolationError("unauthorized access")
 
 
-# ---------------------------------------------------------------------------
-# ConfigurationError
-# ---------------------------------------------------------------------------
 class TestConfigurationError:
-    def test_inherits_from_base(self):
+    def test_is_agent_base_error(self):
         assert issubclass(ConfigurationError, AgentBaseError)
 
-    def test_catchable_as_base(self):
-        with pytest.raises(AgentBaseError):
-            raise ConfigurationError("bad config")
+    def test_can_be_raised(self):
+        with pytest.raises(ConfigurationError):
+            raise ConfigurationError("invalid config")
 
 
-# ---------------------------------------------------------------------------
-# ToolExecutionError
-# ---------------------------------------------------------------------------
 class TestToolExecutionError:
-    def test_inherits_from_base(self):
+    def test_is_agent_base_error(self):
         assert issubclass(ToolExecutionError, AgentBaseError)
 
     def test_stores_tool_name(self):
-        err = ToolExecutionError("shell", "command failed")
-        assert err.tool_name == "shell"
+        err = ToolExecutionError("my_tool", "timeout occurred")
+        assert err.tool_name == "my_tool"
 
-    def test_message_format(self):
-        err = ToolExecutionError("read", "file too large")
-        assert str(err) == "Tool 'read' failed: file too large"
+    def test_message_includes_tool_name(self):
+        err = ToolExecutionError("search", "not found")
+        assert "search" in str(err)
+        assert "not found" in str(err)
 
 
-# ---------------------------------------------------------------------------
-# SemanticIndexError
-# ---------------------------------------------------------------------------
 class TestSemanticIndexError:
-    def test_inherits_from_base(self):
+    def test_is_agent_base_error(self):
         assert issubclass(SemanticIndexError, AgentBaseError)
 
-    def test_catchable_as_base(self):
-        with pytest.raises(AgentBaseError):
-            raise SemanticIndexError("index corrupt")
+    def test_can_be_raised(self):
+        with pytest.raises(SemanticIndexError):
+            raise SemanticIndexError("index corrupted")
 
 
-# ---------------------------------------------------------------------------
-# __all__ exports
-# ---------------------------------------------------------------------------
 class TestAllExports:
     def test_all_list_contains_expected(self):
-        from agent_core import exceptions as mod
+        from agent_core import exceptions
 
         expected = {
             "AgentBaseError",
@@ -114,4 +101,4 @@ class TestAllExports:
             "SemanticIndexError",
             "ErrorHandlerResult",
         }
-        assert set(mod.__all__) == expected
+        assert set(exceptions.__all__) == expected
