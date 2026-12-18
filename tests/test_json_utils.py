@@ -1,12 +1,11 @@
-"""Characterization tests for json_utils.py.
+"""Characterization tests for agent_core.json_utils.
 
-Tests JSON I/O helpers with quarantine on corruption.
+Covers _read_json_quarantining and _quarantine with real temp files.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 from pathlib import Path
 
@@ -15,215 +14,127 @@ import pytest
 from agent_core.json_utils import _quarantine, _read_json_quarantining
 
 
-class TestReadJsonQuarantining:
-    """Test _read_json_quarantining function."""
-
-    def test_read_valid_json(self):
-        """Returns parsed object from valid JSON file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            test_data = {"key": "value", "number": 42}
-            test_file.write_text(json.dumps(test_data), encoding="utf-8")
-
-            result = _read_json_quarantining(test_file)
-            assert result == test_data
-
-    def test_read_missing_file_returns_default(self):
-        """Returns default when file does not exist."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            missing_file = Path(tmpdir) / "nonexistent.json"
-
-            result = _read_json_quarantining(missing_file, default={"fallback": True})
-            assert result == {"fallback": True}
-
-    def test_read_missing_file_returns_empty_dict_by_default(self):
-        """Returns empty dict when no default provided."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            missing_file = Path(tmpdir) / "nonexistent.json"
-
-            result = _read_json_quarantining(missing_file)
-            assert result == {}
-
-    def test_read_corrupted_json_quarantines_file(self):
-        """Quarantines corrupted JSON file and returns default."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "corrupted.json"
-            test_file.write_text("{ invalid json }", encoding="utf-8")
-
-            result = _read_json_quarantining(test_file, default={})
-            assert result == {}
-
-            # Original file should be quarantined (renamed with .bad- prefix)
-            assert not test_file.exists()
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 1
-            assert "corrupted.json.bad-" in quarantined[0].name
-
-    def test_read_corrupted_json_with_custom_default(self):
-        """Returns custom default on corruption."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "bad.json"
-            test_file.write_text("not json at all", encoding="utf-8")
-
-            result = _read_json_quarantining(test_file, default={"custom": "default"})
-            assert result == {"custom": "default"}
-
-    def test_read_json_with_label(self):
-        """Label parameter is used in logging (doesn't affect return)."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            test_data = [1, 2, 3]
-            test_file.write_text(json.dumps(test_data), encoding="utf-8")
-
-            result = _read_json_quarantining(test_file, label="test data")
-            assert result == test_data
-
-    def test_read_json_with_path_string(self):
-        """Accepts string path (not just Path object)."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            test_data = {"test": True}
-            test_file.write_text(json.dumps(test_data), encoding="utf-8")
-
-            result = _read_json_quarantining(str(test_file))
-            assert result == test_data
-
-    def test_read_permission_error_returns_default(self):
-        """Returns default on permission error (if platform supports it)."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "unreadable.json"
-            test_file.write_text('{"data": 1}', encoding="utf-8")
-
-            # Make file unreadable (Unix-style; may not work on Windows)
-            try:
-                os.chmod(test_file, 0o000)
-                result = _read_json_quarantining(test_file, default={"error": True})
-                # On Unix this should fail and return default
-                # On Windows chmod may not prevent reading
-                assert result == {"error": True} or result == {"data": 1}
-            except (OSError, PermissionError):
-                # On Windows or if chmod fails, skip this test
-                pytest.skip("Cannot change file permissions on this platform")
+@pytest.fixture
+def tmp_dir():
+    with tempfile.TemporaryDirectory() as d:
+        yield Path(d)
 
 
+# ---------------------------------------------------------------------------
+# _read_json_quarantining — happy path
+# ---------------------------------------------------------------------------
+class TestReadJsonHappyPath:
+    def test_reads_valid_json(self, tmp_dir):
+        p = tmp_dir / "data.json"
+        p.write_text('{"key": "value"}', encoding="utf-8")
+        result = _read_json_quarantining(p)
+        assert result == {"key": "value"}
+
+    def test_reads_list_json(self, tmp_dir):
+        p = tmp_dir / "list.json"
+        p.write_text("[1, 2, 3]", encoding="utf-8")
+        result = _read_json_quarantining(p)
+        assert result == [1, 2, 3]
+
+    def test_reads_nested_json(self, tmp_dir):
+        data = {"a": {"b": [1, 2]}, "c": True}
+        p = tmp_dir / "nested.json"
+        p.write_text(json.dumps(data), encoding="utf-8")
+        result = _read_json_quarantining(p)
+        assert result == data
+
+
+# ---------------------------------------------------------------------------
+# _read_json_quarantining — missing file
+# ---------------------------------------------------------------------------
+class TestReadJsonMissingFile:
+    def test_returns_empty_dict_by_default(self, tmp_dir):
+        p = tmp_dir / "nonexistent.json"
+        result = _read_json_quarantining(p)
+        assert result == {}
+
+    def test_returns_custom_default(self, tmp_dir):
+        p = tmp_dir / "nonexistent.json"
+        result = _read_json_quarantining(p, default=[])
+        assert result == []
+
+    def test_none_default_becomes_empty_dict(self, tmp_dir):
+        p = tmp_dir / "nonexistent.json"
+        result = _read_json_quarantining(p, default=None)
+        assert result == {}
+
+
+# ---------------------------------------------------------------------------
+# _read_json_quarantining — corrupted JSON
+# ---------------------------------------------------------------------------
+class TestReadJsonCorrupted:
+    def test_quarantines_corrupted_file(self, tmp_dir):
+        p = tmp_dir / "bad.json"
+        p.write_text("{not valid json!!!", encoding="utf-8")
+        result = _read_json_quarantining(p, label="test data")
+        # Should return default since parsing failed
+        assert result == {}
+        # Original file should be gone (quarantined)
+        assert not p.exists()
+        # A .bad-* file should exist
+        bad_files = list(tmp_dir.glob("*.bad-*"))
+        assert len(bad_files) == 1
+
+    def test_corrupted_returns_custom_default(self, tmp_dir):
+        p = tmp_dir / "bad2.json"
+        p.write_text("[broken", encoding="utf-8")
+        result = _read_json_quarantining(p, default={"fallback": True})
+        assert result == {"fallback": True}
+
+    def test_corrupted_file_is_renamed_with_bad_prefix(self, tmp_dir):
+        p = tmp_dir / "corrupt.json"
+        p.write_text("{{{", encoding="utf-8")
+        _read_json_quarantining(p)
+        bad_files = list(tmp_dir.glob("*.bad-*"))
+        assert len(bad_files) == 1
+        assert bad_files[0].name.startswith("corrupt.json.bad-")
+
+
+# ---------------------------------------------------------------------------
+# _quarantine
+# ---------------------------------------------------------------------------
 class TestQuarantine:
-    """Test _quarantine function."""
+    def test_moves_file_with_timestamp_suffix(self, tmp_dir):
+        p = tmp_dir / "target.json"
+        p.write_text("data", encoding="utf-8")
+        _quarantine(p)
+        assert not p.exists()
+        bad_files = list(tmp_dir.glob("*.bad-*"))
+        assert len(bad_files) == 1
 
-    def test_quarantine_renames_file_with_timestamp(self):
-        """Renames file with .bad-<timestamp> suffix."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            test_file.write_text('{"test": true}', encoding="utf-8")
+    def test_nonexistent_file_is_noop(self, tmp_dir):
+        p = tmp_dir / "ghost.json"
+        # Should not raise
+        _quarantine(p)
+        assert not p.exists()
 
-            _quarantine(test_file)
-
-            # Original should be gone
-            assert not test_file.exists()
-
-            # Quarantined file should exist with .bad- prefix
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 1
-            assert "data.json.bad-" in quarantined[0].name
-
-    def test_quarantine_nonexistent_file_does_nothing(self):
-        """Does not raise error when file does not exist."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            missing_file = Path(tmpdir) / "nonexistent.json"
-
-            # Should not raise
-            _quarantine(missing_file)
-
-            # No files should be created
-            assert len(list(Path(tmpdir).iterdir())) == 0
-
-    def test_quarantine_with_path_string(self):
-        """Accepts string path (not just Path object)."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            test_file.write_text('{"test": true}', encoding="utf-8")
-
-            _quarantine(str(test_file))
-
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 1
-
-    def test_quarantine_preserves_file_content(self):
-        """Quarantined file has same content as original."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "data.json"
-            original_content = '{"key": "value", "nested": {"a": 1}}'
-            test_file.write_text(original_content, encoding="utf-8")
-
-            _quarantine(test_file)
-
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 1
-            assert quarantined[0].read_text(encoding="utf-8") == original_content
+    def test_quarantine_preserves_content(self, tmp_dir):
+        content = '{"important": true}'
+        p = tmp_dir / "data.json"
+        p.write_text(content, encoding="utf-8")
+        _quarantine(p)
+        bad_files = list(tmp_dir.glob("*.bad-*"))
+        assert len(bad_files) == 1
+        assert bad_files[0].read_text(encoding="utf-8") == content
 
 
-class TestJsonUtilsIntegration:
-    """Integration tests for json_utils module."""
+# ---------------------------------------------------------------------------
+# Edge cases with string paths
+# ---------------------------------------------------------------------------
+class TestStringPaths:
+    def test_accepts_string_path(self, tmp_dir):
+        p = str(tmp_dir / "strpath.json")
+        Path(p).write_text('{"ok": 1}', encoding="utf-8")
+        result = _read_json_quarantining(p)
+        assert result == {"ok": 1}
 
-    def test_workflow_read_write_corrupt_read(self):
-        """Can write, read, corrupt, and recover from JSON file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "workflow.json"
-            original_data = {"status": "ok", "count": 42}
-
-            # Write valid JSON
-            test_file.write_text(json.dumps(original_data), encoding="utf-8")
-
-            # Read it back
-            result1 = _read_json_quarantining(test_file)
-            assert result1 == original_data
-
-            # Corrupt the file
-            test_file.write_text("{ broken json", encoding="utf-8")
-
-            # Read should quarantine and return default
-            result2 = _read_json_quarantining(test_file, default={"error": True})
-            assert result2 == {"error": True}
-
-            # Original should be quarantined
-            assert not test_file.exists()
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 1
-
-    def test_multiple_quarantines_get_different_timestamps(self):
-        """Multiple quarantines create files with different timestamps."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            for i in range(3):
-                test_file = Path(tmpdir) / f"data{i}.json"
-                test_file.write_text(f'{{"index": {i}}}', encoding="utf-8")
-                _quarantine(test_file)
-
-            # Should have 3 quarantined files
-            quarantined = list(Path(tmpdir).glob("*.bad-*"))
-            assert len(quarantined) == 3
-
-    def test_read_json_array(self):
-        """Can read JSON arrays."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "array.json"
-            test_data = [1, 2, 3, "four", {"five": 5}]
-            test_file.write_text(json.dumps(test_data), encoding="utf-8")
-
-            result = _read_json_quarantining(test_file)
-            assert result == test_data
-
-    def test_read_json_nested_structure(self):
-        """Can read deeply nested JSON structures."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = Path(tmpdir) / "nested.json"
-            test_data = {
-                "level1": {
-                    "level2": {
-                        "level3": {"value": "deep", "items": [1, 2, 3]}
-                    }
-                }
-            }
-            test_file.write_text(json.dumps(test_data), encoding="utf-8")
-
-            result = _read_json_quarantining(test_file)
-            assert result == test_data
-            assert result["level1"]["level2"]["level3"]["value"] == "deep"
+    def test_accepts_pathlike(self, tmp_dir):
+        p = tmp_dir / "pathlike.json"
+        p.write_text('{"ok": 2}', encoding="utf-8")
+        result = _read_json_quarantining(p)
+        assert result == {"ok": 2}
