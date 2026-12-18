@@ -1,3 +1,42 @@
+## 2026-12-19 - test(llm): characterization suite for LLMClient wrapper
+
+**Change**: added `tests/test_llm_client.py` (54 tests) covering
+`agent_core/llm/client.py`, which was only referenced incidentally by two
+unrelated test modules (`test_mcp_core.py`, `test_session_model.py`).
+
+Covered: the `_suppress_and_log` context manager (clean run, swallowed
+exception, traceback logging with label, no log output when clean); the
+`LLMClient.__init__` path (`resolve_model` defaulting, `api_key` from
+argument/env/empty, `provider_override` forwarding, `load_agent_settings`
+failure degrading to `None`, profile restore from `model.json` including
+`_profile_pinned=True`, profile-restore failure resetting `_profile_name`,
+`_reconcile_llama_model` being invoked); the `model_name` getter/setter
+(including the instance-level provider write); thin delegation of `chat`,
+`chat_stream` and `analyze_code` (tools + kwargs forwarded verbatim); the
+full `chat_with_continuation` state machine (complete response, truncated
+response continuation, the assistant/user message pair it appends, caller
+message list left unmutated, each complete-suffix terminator, `[Error]` and
+`[LM Studio` short-circuits, error-after-partial returning accumulated text,
+empty response, `max_continues` cap, `max_tokens` forwarding, whitespace-only
+response); and every branch of `_reconcile_llama_model` (non-llama model,
+non-LlamaProvider, `provider_for` != llama, missing `api_url`, already-served
+model, different-served model, ensure-success-but-wrong-model, ensure-failure,
+nothing-served paths, `FailoverProvider` unwrapping, diagnostics on stderr
+only, and the swallowed `llama_server` ImportError).
+
+**Reason**: `LLMClient` is the backward-compatibility facade used by `agent.py`
+and the bench harness, so its continuation loop and llama-server reconciliation
+are on the default chat path. It had no direct test file.
+
+**Note on hermeticity**: the llama reconciliation tests initially made a REAL
+HTTP call to llama-server (63s for one test) because `from agent_core.llm import
+llama_server` resolves through the parent package attribute, so blocking only
+`sys.modules` was not enough. The import-failure test now also drops the
+package attribute; the suite runs in ~5.5s with no network access.
+
+**Verification**: `python -m pytest tests/test_llm_client.py -q --no-cov` ->
+54 passed in 5.49s.
+
 ## 2026-12-19 - test(llm): characterization suite for db_io sqlite store
 
 **Change**: added `tests/test_llm_db_io.py` (53 tests) covering
