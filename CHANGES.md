@@ -1,3 +1,43 @@
+## 2026-12-18 - test(commands): kanban REPL suite + fix `--note` value leaking into the card key
+
+**Change**: added `tests/test_kanban_cmd.py` (83 tests) covering
+`agent_core/commands/kanban_cmd.py`, which had **no** test reference anywhere in
+`tests/`. The module went from 0% to **99%** (282 statements, 1 miss: line 34,
+the unreachable `if TYPE_CHECKING:` import of `Agent`).
+
+**Bug fixed**: `kanban start <key> --note "…"` built the card key from *every*
+token that did not start with `--`, so the note VALUE was joined into the key
+(`start card-1 --note "taking this one"` resolved `card-1 taking this one`) and
+matched no card. `--note` is the only flag that carries a value, so the value is
+now stripped before the key is joined, both as `--note VALUE` and `--note=VALUE`,
+and the REPL-kept quotes are removed with the shared `doc_paths.strip_quotes`
+helper (`shlex.split(..., posix=False)` keeps them, so the note reached the issue
+ledger with literal quotes). The key may now also come after the flag.
+
+Covered in the same suite: dispatch (`status`, `queue`, `board`, `keys`, `card`,
+`start`, `sync-descriptions`, `backfill-links`, `repair-links`, `purge`,
+`claim`, `takeover`, `release`), the help/no-arg/unknown-subcommand paths that
+must print and return `True` so the REPL keeps running, plan-mode blocking of
+every mutating subcommand, `card` rendering (issue, card, queue, work log,
+composed description, link warnings, `--full` JSON dump), and the `_show`
+serialiser fallback for non-JSON values.
+
+**Reason**: `kanban` is the Agent1 half of the Kanban bridge and every
+subcommand mutates the shared ledger or the board. Nothing pinned that a
+mutating subcommand refuses to run in plan mode, that flags are not mistaken
+for keys, or — the actual defect — that a flag value never becomes part of the
+key. The `--note` leak made the documented `kanban start <card-id> --note "…"`
+form (see `skills/kanban-card-work/SKILL.md`) fail to match any card.
+
+**Files**: `agent_core/commands/kanban_cmd.py` (`_cmd_start` flag parsing,
+`strip_quotes` import), `tests/test_kanban_cmd.py` (new, 83 tests).
+
+**Verification**: `python -m pytest tests/test_kanban_cmd.py -q` -> 83 passed
+in 9.04s; `agent_core\commands\kanban_cmd.py 282 1 99% 34`. Sibling kanban
+suites still green: `pytest tests/test_kanban_purge_undo.py
+tests/test_kanban_backfill_links.py tests/test_kanban_repair_links.py
+tests/test_kanban_work_status_report.py -q` -> 61 passed.
+
 ## 2026-12-18 - test(commands): characterization suite for the `read` and `search` REPL commands
 
 **Change**: added `tests/test_read_search_cmd.py` (9 tests) covering

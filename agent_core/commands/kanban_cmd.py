@@ -25,6 +25,7 @@ import json
 from typing import TYPE_CHECKING
 
 from .base import Command
+from .doc_paths import strip_quotes
 from agent_core.modes import is_plan_mode
 from harnessfix import kanban_inspect as ki
 from harnessfix import kanban_purge as kp
@@ -309,7 +310,27 @@ class KanbanCommand(Command):
         if is_plan_mode(agent.mode):
             self.error("kanban start is blocked in plan mode (read-only session).")
             return
-        key = " ".join(a for a in args if not a.startswith("--")).strip()
+        # Pull the --note VALUE out before joining the key: it is the one flag
+        # that carries a value, so leaving it in the token list appended the
+        # note text to the card key ("card-1 taking this one") and the key
+        # then matched nothing.  Same for the --note=value form.
+        tokens: list[str] = []
+        note = ""
+        skip_next = False
+        for i, arg in enumerate(args):
+            if skip_next:
+                skip_next = False
+                continue
+            if arg == "--note":
+                nxt = args[i + 1] if i + 1 < len(args) else ""
+                note = strip_quotes(nxt)
+                skip_next = bool(nxt)
+                continue
+            if arg.startswith("--note="):
+                note = strip_quotes(arg[len("--note=") :])
+                continue
+            tokens.append(arg)
+        key = " ".join(a for a in tokens if not a.startswith("--")).strip()
         if not key:
             self.error(
                 "Usage: kanban start <card-id | issue-id | card title>\n"
@@ -317,11 +338,6 @@ class KanbanCommand(Command):
                 "       'On-going' column on the Kanban side's next poll."
             )
             return
-        note = ""
-        if "--note" in args:
-            i = args.index("--note")
-            if i + 1 < len(args):
-                note = args[i + 1]
         _show(ki.start_card_work(key, note=note))
 
     # ── purge ────────────────────────────────────────────────────────────
