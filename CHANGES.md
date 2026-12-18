@@ -1,3 +1,32 @@
+## 2026-12-18 - fix(test): unique test basenames so collection stops aborting
+
+**Change**: renamed four root-level test modules that collided with same-named files in `tests/unit/`:
+
+- `tests/test_scoring.py` -> `tests/test_scoring_characterization.py`
+- `tests/test_routing_bus.py` -> `tests/test_routing_bus_characterization.py`
+- `tests/test_secrets.py` -> `tests/test_secrets_characterization.py`
+- `tests/test_subprocess_utils.py` -> `tests/test_subprocess_utils_characterization.py`
+
+Added `tests/test_unique_test_basenames.py` (3 tests) as a permanent guard, plus two unrelated secret-scan fixes described below.
+
+**Reason**: `tests/` and `tests/unit/` carry no `__init__.py`, so pytest imports each test file under its bare module name. Two files named `test_scoring.py` both claim the module `test_scoring`, and the second import aborted the whole session:
+
+```
+ERROR collecting tests/unit/test_scoring.py
+import file mismatch: imported module 'test_scoring' has this __file__ attribute: .../tests/test_scoring.py
+!!! Interrupted: 1 error during collection !!!
+```
+
+One duplicate hid the entire 7495-test suite -- 0 tests ran. `--import-mode=importlib` was rejected: it changes how every module is imported, and several suites import each other's helpers by bare name (`from test_tool_loop_nlp import _ScriptedLLM`).
+
+**Also fixed (pre-existing, unrelated to collection)**: the full run then surfaced `tests/test_no_published_secrets.py` failing on `tests/test_sanitizer.py`, which spelled the AWS documentation placeholder key literally. The sanitizer test now assembles the value at runtime, and the scanner gained a narrow `SECRET_SCAN_EXEMPT` literal allowlist (exact placeholder string + stated reason, guarded by `test_secret_scan_exemptions_stay_narrow`) so a documented example is not read as a leaked credential. Real matches in the same file still fail.
+
+**Also fixed (warning noise)**: `pyproject.toml` now sets `asyncio_default_fixture_loop_scope = "function"` under `[tool.pytest.ini_options]`. pytest-asyncio 1.x printed a `PytestDeprecationWarning` on every run because the option was unset. `"function"` is the scope the plugin already applies, so this pins current behavior and silences the warning; no test defines a `pytest_asyncio.fixture`, so nothing depends on a wider scope.
+
+**Files**: 4 renamed test modules, `tests/test_unique_test_basenames.py` (new), `tests/test_no_published_secrets.py`, `tests/test_sanitizer.py`, `pyproject.toml`.
+
+**Verification**: `pytest -q --no-cov -p no:cacheprovider` (full suite) -> collection clean, **8168 passed, 23 skipped**, the 2 secret-scan failures above fixed and re-run green (`tests/test_no_published_secrets.py` + `tests/test_sanitizer.py` -> 38 passed, 2 skipped). `ruff check` on all touched files -> All checks passed.
+
 ## 2026-12-17 - feat(rotation): bound the three unbounded JSONL data files
 
 **Change**: added `agent_core/monitoring/data_rotation.py` with `rotate_jsonl(path, max_lines)` — an atomic rewrite (via `os.replace` on a `.tmp` sibling) that keeps only the newest *max_lines* lines and never raises. Wired it into the three append-only JSONL logs that had no bound:

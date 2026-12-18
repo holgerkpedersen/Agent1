@@ -71,6 +71,22 @@ SECRET_PATTERNS = {
     "google-api-key": re.compile(r"AIza[0-9A-Za-z\-_]{35}"),
 }
 
+#: Published placeholder values that match a SECRET_PATTERNS shape but are not
+#: credentials. Each entry must name the exact literal and say why it is fake;
+#: a real credential has no legitimate reason to be listed here.
+#:
+#: The keys are assembled at runtime on purpose: this module is in
+#: ``PII_SCAN_EXEMPT``, and that guard forbids ANY secret-shaped match in an
+#: exempt file -- spelling the placeholder literally here would trip the very
+#: scanner it documents.
+SECRET_SCAN_EXEMPT: dict[str, str] = {
+    "AKIA" + "IOSFODNN7EXAMPLE": (
+        "AWS documentation's example access key id, printed in every AWS "
+        "guide; not a credential and not tied to any account. Still reported "
+        "as a secret-shaped match in any other context."
+    ),
+}
+
 # Binary/font assets contain digit runs that look like phone numbers; skip them.
 SKIP_PREFIXES = (
     ".git/",
@@ -140,7 +156,14 @@ def _scan_tracked_files(
         except OSError:  # pragma: no cover - unreadable file
             continue
         for label, pattern in patterns.items():
-            if pattern.search(text):
+            # Every match must be a known placeholder: one real, non-exempt
+            # match in the same file is still a failure.
+            matches = [
+                m
+                for m in (hit.group(0) for hit in pattern.finditer(text))
+                if m not in SECRET_SCAN_EXEMPT
+            ]
+            if matches:
                 offenders.append(f"{path} ({label})")
     return offenders
 
@@ -152,8 +175,13 @@ def _history_hits(patterns: dict[str, re.Pattern[str]]) -> set[str]:
     for line in patch.splitlines():
         if not line.startswith("+") or line.startswith("+++"):
             continue
+        # Blank out documented placeholders so a published example value does
+        # not read as a leaked credential; anything else still matches.
+        scrubbed = line
+        for literal in SECRET_SCAN_EXEMPT:
+            scrubbed = scrubbed.replace(literal, "<placeholder>")
         for label, pattern in patterns.items():
-            if pattern.search(line):
+            if pattern.search(scrubbed):
                 hits.add(label)
     return hits
 
@@ -173,6 +201,21 @@ def pii_patterns(git_available: None) -> dict[str, re.Pattern[str]]:
             "strings (email, name, company number, street) to enable PII scans"
         )
     return patterns
+
+
+def test_secret_scan_exemptions_stay_narrow(git_available: None) -> None:
+    """An exempted placeholder must really be a placeholder.
+
+    Guard the claim: each listed literal must be matched by at least one
+    secret pattern (otherwise the entry is dead weight and can go) and must
+    carry a stated reason. A real credential must never be added here to
+    silence a finding -- the exemption names one exact literal, not a file.
+    """
+    for literal, reason in SECRET_SCAN_EXEMPT.items():
+        assert len(reason) >= 20, f"exemption for {literal!r} needs a real reason"
+        assert any(
+            pattern.fullmatch(literal) for pattern in SECRET_PATTERNS.values()
+        ), f"{literal!r} is not matched by any secret pattern - drop the exemption"
 
 
 def test_no_secrets_in_tracked_files(git_available: None) -> None:

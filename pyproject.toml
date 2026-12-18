@@ -169,6 +169,11 @@ follow_imports = "normal"
 [tool.pytest.ini_options]
 minversion = "7.0"
 testpaths = ["tests"]
+# pytest-asyncio 1.x warns on every run unless the async-fixture loop scope is
+# stated. "function" is what the plugin already uses today, so pinning it keeps
+# the current behavior and silences the deprecation without changing any test.
+# No test defines a pytest_asyncio.fixture, so nothing depends on a wider scope.
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-v --cov=agent_core --cov-report=term-missing"
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
