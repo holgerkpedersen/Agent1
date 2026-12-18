@@ -158,3 +158,109 @@ class TestGetAllScores:
         tracker.record_success(tt, pt, 0.5)
         scores = tracker.get_all_scores()
         assert len(scores) > 0
+
+
+class TestRecordTurnWithMetricsObject:
+    """Cover lines 114-119: record_turn with a ResponseMetrics-like object."""
+
+    def test_extracts_tokens_and_cost_from_metrics(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.IMPLEMENT, ProfileType.FAST_CODEGEN
+
+        class FakeMetrics:
+            total_tokens = 2000
+            cost = 0.005
+            latency_ms = 1500.0
+
+        tracker.record_turn(tt, pt, metrics=FakeMetrics())
+        m = tracker.get_metrics(tt, pt)
+        assert m["total_tokens"] == 2000
+        assert m["total_cost"] == pytest.approx(0.005)
+        # latency should be 1500ms / 1000 = 1.5s
+        assert m["avg_latency"] == pytest.approx(1.5)
+
+    def test_explicit_tokens_override_metrics(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.FIX, ProfileType.DEEP_ANALYSIS
+
+        class FakeMetrics:
+            total_tokens = 2000
+            cost = 0.005
+            latency_ms = 1000.0
+
+        tracker.record_turn(
+            tt, pt, tokens=999, metrics=FakeMetrics()
+        )
+        m = tracker.get_metrics(tt, pt)
+        assert m["total_tokens"] == 999
+
+    def test_explicit_cost_override_metrics(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.ANALYZE, ProfileType.PRECISE
+
+        class FakeMetrics:
+            total_tokens = 1000
+            cost = 0.005
+            latency_ms = 800.0
+
+        tracker.record_turn(tt, pt, cost=0.042, metrics=FakeMetrics())
+        m = tracker.get_metrics(tt, pt)
+        assert m["total_cost"] == pytest.approx(0.042)
+
+
+class TestGetAllCacheMetrics:
+    """Cover lines 72-84: get_all_cache_metrics aggregation."""
+
+    def test_empty_returns_empty_dict(self):
+        tracker = MetricsTracker()
+        assert tracker.get_all_cache_metrics() == {}
+
+    def test_multiple_keys_aggregated(self):
+        tracker = MetricsTracker()
+        tracker.record_cache_hit("implement", "fast_codegen")
+        tracker.record_cache_hit("implement", "fast_codegen")
+        tracker.record_cache_miss("implement", "fast_codegen")
+        tracker.record_cache_miss("fix", "deep_analysis")
+
+        all_m = tracker.get_all_cache_metrics()
+        assert len(all_m) == 2
+        assert ("implement", "fast_codegen") in all_m
+        assert ("fix", "deep_analysis") in all_m
+
+        impl = all_m[("implement", "fast_codegen")]
+        assert impl["hits"] == 2
+        assert impl["misses"] == 1
+        assert impl["total_lookups"] == 3
+
+        fix = all_m[("fix", "deep_analysis")]
+        assert fix["hits"] == 0
+        assert fix["misses"] == 1
+        assert fix["hit_rate_pct"] == pytest.approx(0.0)
+
+
+class TestGetMetricsAvgTokensAndCost:
+    """Cover avg_tokens and avg_cost fields in get_metrics."""
+
+    def test_avg_tokens_computed(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.IMPLEMENT, ProfileType.FAST_CODEGEN
+        tracker.record_turn(tt, pt, tokens=1000)
+        tracker.record_turn(tt, pt, tokens=2000)
+        m = tracker.get_metrics(tt, pt)
+        assert m["avg_tokens"] == pytest.approx(1500.0)
+
+    def test_avg_cost_computed(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.IMPLEMENT, ProfileType.FAST_CODEGEN
+        tracker.record_turn(tt, pt, cost=0.001)
+        tracker.record_turn(tt, pt, cost=0.003)
+        m = tracker.get_metrics(tt, pt)
+        assert m["avg_cost"] == pytest.approx(0.002)
+
+    def test_no_tokens_returns_zero_avg(self):
+        tracker = MetricsTracker()
+        tt, pt = TaskType.IMPLEMENT, ProfileType.FAST_CODEGEN
+        tracker.record_success(tt, pt, 1.0)
+        m = tracker.get_metrics(tt, pt)
+        assert m["avg_tokens"] == 0
+        assert m["avg_cost"] == 0.0
