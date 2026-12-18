@@ -1,3 +1,50 @@
+## 2026-12-18 - test(commands): characterization suite for the `issue` REPL command
+
+**Change**: added `tests/test_issue_cmd.py` (39 tests) covering
+`agent_core/commands/issue_cmd.py`, which had **no** test reference anywhere in
+`tests/` — a search for `IssueCommand` returned only its registration in
+`agent_core/cli/interactive.py`. The module went from 0% to **99%** (191
+statements, 1 miss: line 30, the `if TYPE_CHECKING:` import of `Agent`, which is
+unreachable at runtime by construction).
+
+Covered: dispatch (no args -> help, unknown subcommand -> error, both return
+`True` so the REPL keeps running) and the registered `name`/`help_text`;
+`issue add` parsing every flag (`--title/--approach/--level/--severity`) and its
+defaults (title falls back to the category, level to
+`issues.DEFAULT_AUTONOMY_LEVEL`, severity to `low`, empty approach), the
+idempotence contract (id derives from category+location, so a re-add prints
+"Already tracked" and does not duplicate the record) and the `--level` fallback
+for a non-numeric value; `issue list`/`show` (empty-ledger message, row and
+`N total; M open at or below AGENT_AUTONOMY_LEVEL` counts, per-field record
+dump, not-found path); `issue resolve` (status + `resolved_at` stamp, explicit
+disposition, evidence note, unknown id); `issue note` (evidence append,
+missing and whitespace-only text, unknown id); `issue update`
+(`--evidence/--approach/--status`, the `--note` milestone append); `issue
+promote` (valid level, out-of-range level rejected by the store, a non-numeric
+level that is refused as usage); and `issue autonomy` reading
+`AGENT_AUTONOMY_LEVEL` and falling back to the store default for unset, empty,
+non-numeric and negative values.
+
+Every mutating subcommand (`add`, `resolve`, `note`, `update`, `promote`) has a
+matching plan-mode test asserting both the "blocked in plan mode" message **and**
+that the ledger on disk is unchanged — the read-only session contract the
+docstrings promise.
+
+**Reason**: `issue` is the human-facing front end of `.issues.json`, the ledger
+the autonomous driver and the Kanban bridge both read. It had four behaviours that
+nothing pinned: the plan-mode gate on each mutation, the idempotent `add`, the
+`--level` digit guard, and the `AGENT_AUTONOMY_LEVEL` fallback for a bad value.
+A silent regression in any of them would corrupt the live ledger with no test
+failing.
+
+**Isolation note**: the `ledger` fixture narrows `harnessfix.issues.ISSUES_PATH`
+to the test's `tmp_path` and stubs `issue_store._should_sync` to `False`, so no
+test can write the developer's `.issues.json` or enqueue a Kanban outbox entry.
+Verified: `.decisions.json` md5 was byte-identical before and after a 39-test run.
+
+**Verification**: `python -m pytest tests/test_issue_cmd.py -q` -> 39 passed in
+8.60s, `agent_core\commands\issue_cmd.py 191 1 99%   30`.
+
 ## 2026-12-19 - test(llm): edge-case suite for the learning meta-policy loop
 
 **Change**: added `tests/test_learning_meta_policy_edges.py` (14 tests) to
