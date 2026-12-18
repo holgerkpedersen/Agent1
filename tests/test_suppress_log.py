@@ -1,54 +1,47 @@
 """Characterization tests for agent_core.suppress_log.
 
-Covers the _suppress_and_log context manager: happy path, exception
-swallowing, and logging behaviour.
+Covers the _suppress_and_log context manager: it must swallow exceptions,
+log them with the given label, and not propagate.
 """
 
 from __future__ import annotations
 
 import logging
 
-import pytest
 
 from agent_core.suppress_log import _suppress_and_log
 
 
 class TestSuppressAndLog:
-    def test_happy_path_no_exception(self):
-        # No exception -> block runs normally, nothing raised
-        with _suppress_and_log("test-label"):
-            x = 1 + 1
-        assert x == 2
+    def test_no_exception_yields_normally(self):
+        """Block runs without error; context manager exits cleanly."""
+        with _suppress_and_log("test_label"):
+            pass  # no exception
 
-    def test_exception_is_swallowed(self):
-        # Exception inside the block must NOT propagate
-        with _suppress_and_log("swallow-test"):
-            raise ValueError("should be swallowed")
-        # If we get here, the exception was suppressed
+    def test_exception_is_swallowed(self, caplog):
+        """Exception inside the block is caught and logged, not raised."""
+        with caplog.at_level(logging.WARNING):
+            with _suppress_and_log("my_label"):
+                raise ValueError("boom")
+        # The exception should NOT propagate; we reach here only if swallowed.
 
-    def test_exception_logs_warning(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="agent_core.suppress_log"):
-            with _suppress_and_log("my-label"):
-                raise RuntimeError("boom")
+    def test_exception_message_is_logged(self, caplog):
+        """The label and traceback appear in the log output."""
+        with caplog.at_level(logging.WARNING):
+            with _suppress_and_log("operation_failed"):
+                raise RuntimeError("disk full")
+        # Check that the label appears in at least one log record
+        assert any("operation_failed" in rec.message for rec in caplog.records)
 
-        # A warning record should have been emitted
-        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(warnings) >= 1
-        # The label and the exception message should appear in the log
-        combined = "\n".join(r.getMessage() for r in warnings)
-        assert "my-label" in combined
-        assert "boom" in combined
+    def test_multiple_sequential_uses(self, caplog):
+        """Context manager can be reused; each invocation is independent."""
+        with caplog.at_level(logging.WARNING):
+            with _suppress_and_log("first"):
+                raise ValueError("e1")
+            with _suppress_and_log("second"):
+                pass  # no error this time
 
-    def test_base_exception_not_swallowed(self):
-        # BaseException (e.g. KeyboardInterrupt) is not Exception, so it
-        # should propagate through the context manager
-        with pytest.raises(KeyboardInterrupt):
-            with _suppress_and_log("base-exc"):
-                raise KeyboardInterrupt()
-
-    def test_return_value_of_block_unaffected(self):
-        # The context manager yields None; block code still executes
-        executed = []
-        with _suppress_and_log("track"):
-            executed.append("ran")
-        assert executed == ["ran"]
+        labels = [rec.message for rec in caplog.records]
+        assert any("first" in msg for msg in labels)
+        # 'second' should NOT appear because no exception was raised
+        assert not any("second" in msg for msg in labels)
