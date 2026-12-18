@@ -1,38 +1,52 @@
-"""Tests for agent_core.runtime_globals — live() accessor."""
+"""Characterization tests for agent_core.runtime_globals.
+
+Covers the live() accessor that resolves names against agent's globals at
+call time (used by moved functions to see monkeypatched globals).
+"""
 
 from __future__ import annotations
 
+import sys
+from unittest.mock import MagicMock
 
-from agent_core import runtime_globals
 
 
 class TestLive:
-    def test_returns_default_when_name_missing(self) -> None:
-        """live() returns the default when the name doesn't exist on agent."""
-        result = runtime_globals.live("nonexistent_xyz_12345", default="fallback")
+    def test_returns_default_when_name_missing(self, monkeypatch):
+        # Ensure 'agent' module is not importable or has no such attr
+        from agent_core.runtime_globals import live
+
+        result = live("NONEXISTENT_NAME_XYZ", default="fallback")
+        # If agent module exists but lacks the name, returns default
         assert result == "fallback"
 
-    def test_returns_none_by_default(self) -> None:
-        """live() returns None when no default is given and name is missing."""
-        result = runtime_globals.live("nonexistent_xyz_12345")
+    def test_returns_default_none_when_not_specified(self):
+        from agent_core.runtime_globals import live
+
+        result = live("ANOTHER_MISSING_NAME_QWERTY")
         assert result is None
 
-    def test_finds_existing_agent_attribute(self) -> None:
-        """live() can find attributes that exist on the agent module."""
-        # agent.py defines CHAT_HISTORY_JSON_PATH — verify we can read it
-        result = runtime_globals.live("CHAT_HISTORY_JSON_PATH")
-        # Should not be None (it's defined in agent.py)
-        assert result is not None
+    def test_resolves_existing_agent_attribute(self, monkeypatch):
+        """If 'agent' module exists and has the attribute, live() returns it."""
+        # Create a mock agent module with a known attribute
+        mock_agent = MagicMock()
+        mock_agent.TEST_ATTR_123 = "found_value"
 
-    def test_default_can_be_any_type(self) -> None:
-        """The default parameter accepts any type."""
-        assert runtime_globals.live("missing", default=42) == 42
-        assert runtime_globals.live("missing", default=[1, 2]) == [1, 2]
-        assert runtime_globals.live("missing", default={"key": "val"}) == {"key": "val"}
+        # Patch sys.modules so 'import agent' inside live() gets our mock
+        monkeypatch.setitem(sys.modules, "agent", mock_agent)
 
-    def test_does_not_raise_on_import_failure(self) -> None:
-        """live() swallows import errors and returns default."""
-        # This is hard to test directly without mocking the import,
-        # but we can verify it doesn't crash on normal usage
-        result = runtime_globals.live("some_name")
-        assert result is None or isinstance(result, str)
+        from agent_core.runtime_globals import live
+
+        result = live("TEST_ATTR_123")
+        assert result == "found_value"
+
+    def test_returns_default_when_agent_import_fails(self, monkeypatch):
+        """If importing 'agent' raises, live() returns the default."""
+        # Make 'agent' unimportable by setting it to None in sys.modules
+        # (Python treats None as "not found" and raises ImportError)
+        monkeypatch.setitem(sys.modules, "agent", None)
+
+        from agent_core.runtime_globals import live
+
+        result = live("ANY_NAME", default="safe_default")
+        assert result == "safe_default"
