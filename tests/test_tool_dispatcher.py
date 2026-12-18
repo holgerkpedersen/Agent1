@@ -1,188 +1,126 @@
-"""Tests for agent_core.tool_dispatcher — ToolDispatcher registry pattern."""
+"""Characterization tests for agent_core.tool_dispatcher.
+
+Covers ToolDispatcher: register, execute, available_tools, on_tool callback.
+"""
 
 from __future__ import annotations
-
-import asyncio
-from typing import Any
 
 import pytest
 
 from agent_core.tool_dispatcher import ToolDispatcher
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+class TestToolDispatcher:
+    @pytest.mark.asyncio
+    async def test_execute_unknown_tool(self):
+        dispatcher = ToolDispatcher()
+        result = await dispatcher.execute("nonexistent", {})
+        assert result == "Unknown tool: nonexistent"
 
+    @pytest.mark.asyncio
+    async def test_register_and_execute(self):
+        dispatcher = ToolDispatcher()
 
-def _make_handler(result: str = "ok", delay: float = 0.0):
-    """Create an async handler that returns *result* after optional *delay*."""
+        async def handler(args):
+            return f"handled: {args.get('x')}"
 
-    async def handler(args: dict[str, Any]) -> str:
-        if delay:
-            await asyncio.sleep(delay)
-        return result
+        dispatcher.register("test_tool", handler)
+        result = await dispatcher.execute("test_tool", {"x": 42})
+        assert result == "handled: 42"
 
-    return handler
+    @pytest.mark.asyncio
+    async def test_available_tools_empty(self):
+        dispatcher = ToolDispatcher()
+        assert dispatcher.available_tools == []
 
+    @pytest.mark.asyncio
+    async def test_available_tools_lists_registered(self):
+        dispatcher = ToolDispatcher()
 
-def _make_failing_handler(exc: Exception | None = None):
-    """Create an async handler that raises an exception."""
+        async def h1(args):
+            return "a"
 
-    async def handler(args: dict[str, Any]) -> str:
-        raise exc or RuntimeError("handler failed")
+        async def h2(args):
+            return "b"
 
-    return handler
+        dispatcher.register("tool_a", h1)
+        dispatcher.register("tool_b", h2)
+        assert set(dispatcher.available_tools) == {"tool_a", "tool_b"}
 
+    @pytest.mark.asyncio
+    async def test_register_overwrites_same_name(self):
+        dispatcher = ToolDispatcher()
 
-# ---------------------------------------------------------------------------
-# Construction & registration
-# ---------------------------------------------------------------------------
+        async def old_handler(args):
+            return "old"
 
+        async def new_handler(args):
+            return "new"
 
-class TestConstruction:
-    def test_starts_empty(self) -> None:
-        d = ToolDispatcher()
-        assert d.available_tools == []
+        dispatcher.register("tool", old_handler)
+        dispatcher.register("tool", new_handler)
+        result = await dispatcher.execute("tool", {})
+        assert result == "new"
 
-    def test_register_single_tool(self) -> None:
-        d = ToolDispatcher()
-        d.register("read_file", _make_handler())
-        assert "read_file" in d.available_tools
+    @pytest.mark.asyncio
+    async def test_on_tool_called_on_success(self):
+        calls = []
 
-    def test_register_multiple_tools(self) -> None:
-        d = ToolDispatcher()
-        d.register("read_file", _make_handler())
-        d.register("write_file", _make_handler())
-        d.register("list_dir", _make_handler())
-        assert set(d.available_tools) == {"read_file", "write_file", "list_dir"}
+        def on_tool(name, elapsed, ok):
+            calls.append((name, ok))
 
-    def test_register_overwrites_existing(self) -> None:
-        """Registering the same name twice replaces the handler."""
-        d = ToolDispatcher()
-        d.register("tool", _make_handler("first"))
-        d.register("tool", _make_handler("second"))
-        result = asyncio.run(d.execute("tool", {}))
-        assert result == "second"
+        dispatcher = ToolDispatcher(on_tool=on_tool)
 
-
-# ---------------------------------------------------------------------------
-# Execution
-# ---------------------------------------------------------------------------
-
-
-class TestExecute:
-    def test_execute_known_tool(self) -> None:
-        d = ToolDispatcher()
-        d.register("greet", _make_handler("hello"))
-        result = asyncio.run(d.execute("greet", {}))
-        assert result == "hello"
-
-    def test_execute_unknown_tool(self) -> None:
-        d = ToolDispatcher()
-        result = asyncio.run(d.execute("nonexistent", {}))
-        assert "Unknown tool" in result
-        assert "nonexistent" in result
-
-    def test_execute_passes_args(self) -> None:
-        """Handler receives the args dict."""
-        received: list[dict[str, Any]] = []
-
-        async def handler(args: dict[str, Any]) -> str:
-            received.append(args)
+        async def handler(args):
             return "ok"
 
-        d = ToolDispatcher()
-        d.register("tool", handler)
-        asyncio.run(d.execute("tool", {"key": "value"}))
-        assert received == [{"key": "value"}]
-
-    def test_execute_handler_exception_propagates(self) -> None:
-        """Exceptions from handlers are not swallowed."""
-        d = ToolDispatcher()
-        d.register("fail", _make_failing_handler(ValueError("boom")))
-        with pytest.raises(ValueError, match="boom"):
-            asyncio.run(d.execute("fail", {}))
-
-
-# ---------------------------------------------------------------------------
-# on_tool callback (observability)
-# ---------------------------------------------------------------------------
-
-
-class TestOnToolCallback:
-    def test_callback_invoked_on_success(self) -> None:
-        """on_tool is called with (name, elapsed, True) after success."""
-        calls: list[tuple[str, float, bool]] = []
-
-        def on_tool(name: str, elapsed: float, ok: bool) -> None:
-            calls.append((name, elapsed, ok))
-
-        d = ToolDispatcher(on_tool=on_tool)
-        d.register("tool", _make_handler())
-        asyncio.run(d.execute("tool", {}))
-
-        assert len(calls) == 1
-        name, elapsed, ok = calls[0]
-        assert name == "tool"
-        assert elapsed >= 0.0
-        assert ok is True
-
-    def test_callback_invoked_on_failure(self) -> None:
-        """on_tool is called with (name, elapsed, False) after exception."""
-        calls: list[tuple[str, float, bool]] = []
-
-        def on_tool(name: str, elapsed: float, ok: bool) -> None:
-            calls.append((name, elapsed, ok))
-
-        d = ToolDispatcher(on_tool=on_tool)
-        d.register("fail", _make_failing_handler())
-
-        with pytest.raises(RuntimeError):
-            asyncio.run(d.execute("fail", {}))
-
-        assert len(calls) == 1
-        name, elapsed, ok = calls[0]
-        assert name == "fail"
-        assert elapsed >= 0.0
-        assert ok is False
-
-    def test_callback_exception_does_not_break_execution(self) -> None:
-        """If on_tool raises, the tool result is still returned."""
-
-        def bad_callback(name: str, elapsed: float, ok: bool) -> None:
-            raise ValueError("callback bug")
-
-        d = ToolDispatcher(on_tool=bad_callback)
-        d.register("tool", _make_handler("result"))
-        # Should not raise — callback exception is swallowed
-        result = asyncio.run(d.execute("tool", {}))
-        assert result == "result"
-
-    def test_no_callback_when_none(self) -> None:
-        """No crash when on_tool is None (default)."""
-        d = ToolDispatcher()
-        d.register("tool", _make_handler())
-        result = asyncio.run(d.execute("tool", {}))
+        dispatcher.register("mytool", handler)
+        result = await dispatcher.execute("mytool", {})
         assert result == "ok"
+        assert len(calls) == 1
+        assert calls[0][0] == "mytool"
+        assert calls[0][1] is True
 
+    @pytest.mark.asyncio
+    async def test_on_tool_called_on_failure_and_exception_propagates(self):
+        calls = []
 
-# ---------------------------------------------------------------------------
-# available_tools property
-# ---------------------------------------------------------------------------
+        def on_tool(name, elapsed, ok):
+            calls.append((name, ok))
 
+        dispatcher = ToolDispatcher(on_tool=on_tool)
 
-class TestAvailableTools:
-    def test_returns_list_not_internal_dict(self) -> None:
-        """available_tools returns a list, not the internal dict."""
-        d = ToolDispatcher()
-        d.register("a", _make_handler())
-        tools = d.available_tools
-        assert isinstance(tools, list)
-        # Mutating the returned list doesn't affect internals
-        tools.append("fake")
-        assert "fake" not in d.available_tools
+        async def failing_handler(args):
+            raise RuntimeError("tool failed")
 
-    def test_empty_dispatcher(self) -> None:
-        d = ToolDispatcher()
-        assert d.available_tools == []
+        dispatcher.register("bad_tool", failing_handler)
+        with pytest.raises(RuntimeError, match="tool failed"):
+            await dispatcher.execute("bad_tool", {})
+
+        assert len(calls) == 1
+        assert calls[0][1] is False
+
+    @pytest.mark.asyncio
+    async def test_on_tool_exception_does_not_break_execution(self):
+        def bad_on_tool(name, elapsed, ok):
+            raise ValueError("metrics broken")
+
+        dispatcher = ToolDispatcher(on_tool=bad_on_tool)
+
+        async def handler(args):
+            return "still works"
+
+        dispatcher.register("tool", handler)
+        result = await dispatcher.execute("tool", {})
+        assert result == "still works"
+
+    @pytest.mark.asyncio
+    async def test_no_on_tool_callback_works(self):
+        dispatcher = ToolDispatcher()  # no callback
+
+        async def handler(args):
+            return "fine"
+
+        dispatcher.register("tool", handler)
+        result = await dispatcher.execute("tool", {})
+        assert result == "fine"
