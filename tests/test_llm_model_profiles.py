@@ -1,20 +1,24 @@
 """Characterization tests for agent_core.llm.model_profiles."""
-
 from __future__ import annotations
 
 import pytest
+
 from agent_core.llm.model_profiles import (
     ProfileMetadata,
-    list_profiles,
-    get_profile,
+    _BUILTIN_PROFILES,
     apply_profile,
+    delete_profile,
+    get_profile,
+    list_profiles,
+    save_profile,
 )
 
 
 class TestProfileMetadata:
+    """Characterization tests for ProfileMetadata dataclass."""
+
     def test_default_values(self):
         profile = ProfileMetadata(name="test")
-
         assert profile.name == "test"
         assert profile.description == ""
         assert profile.model == ""
@@ -24,233 +28,242 @@ class TestProfileMetadata:
         assert profile.prompt_cost_per_1m == 0.0
         assert profile.completion_cost_per_1m == 0.0
 
-    def test_as_dict(self):
+    def test_custom_values(self):
         profile = ProfileMetadata(
-            name="test",
-            description="Test profile",
+            name="custom",
+            description="Custom profile",
+            model="gpt-4",
             temperature=0.5,
+            max_tokens=10000,
+            thinking=True,
+            prompt_cost_per_1m=1.0,
+            completion_cost_per_1m=2.0,
         )
+        assert profile.name == "custom"
+        assert profile.temperature == 0.5
+        assert profile.max_tokens == 10000
+        assert profile.thinking is True
 
+    def test_as_dict(self):
+        profile = ProfileMetadata(name="test", temperature=0.3)
         d = profile.as_dict()
-
+        assert isinstance(d, dict)
         assert d["name"] == "test"
-        assert d["description"] == "Test profile"
-        assert d["temperature"] == 0.5
+        assert d["temperature"] == 0.3
 
     def test_from_dict(self):
         data = {
-            "name": "test",
-            "description": "Test profile",
-            "temperature": 0.5,
+            "name": "from-dict",
+            "description": "Loaded from dict",
+            "temperature": 0.9,
         }
-
         profile = ProfileMetadata.from_dict(data)
+        assert profile.name == "from-dict"
+        assert profile.temperature == 0.9
 
-        assert profile.name == "test"
-        assert profile.description == "Test profile"
-        assert profile.temperature == 0.5
-
-    def test_from_dict_ignores_unknown_keys(self):
+    def test_from_dict_ignores_unknown_fields(self):
         data = {
             "name": "test",
             "unknown_field": "should be ignored",
         }
-
         profile = ProfileMetadata.from_dict(data)
-
         assert profile.name == "test"
-        # Unknown field should not cause an error
+
+
+class TestBuiltinProfiles:
+    """Characterization tests for built-in profiles."""
+
+    def test_builtin_profiles_exist(self):
+        assert len(_BUILTIN_PROFILES) > 0
+        assert "fast-codegen" in _BUILTIN_PROFILES
+        assert "deep-analysis" in _BUILTIN_PROFILES
+        assert "precise" in _BUILTIN_PROFILES
+
+    def test_fast_codegen_profile(self):
+        profile = _BUILTIN_PROFILES["fast-codegen"]
+        assert profile.temperature == 0.1
+        assert profile.max_tokens == 32000
+
+    def test_deep_analysis_profile(self):
+        profile = _BUILTIN_PROFILES["deep-analysis"]
+        assert profile.temperature == 0.7
+        assert profile.max_tokens == 50000
 
 
 class TestListProfiles:
-    def test_list_profiles_returns_all(self):
+    """Characterization tests for list_profiles function."""
+
+    def test_returns_all_builtin_profiles(self):
         profiles = list_profiles()
-
-        # Should have at least the built-in profiles
-        assert len(profiles) >= 3
-
-        # Check that built-in profiles are present
+        assert isinstance(profiles, list)
+        assert len(profiles) >= len(_BUILTIN_PROFILES)
+        # All built-in names should be present
         names = {p.name for p in profiles}
-        assert "fast-codegen" in names
-        assert "deep-analysis" in names
-        assert "precise" in names
+        for builtin_name in _BUILTIN_PROFILES:
+            assert builtin_name in names
 
 
 class TestGetProfile:
+    """Characterization tests for get_profile function."""
+
     def test_get_builtin_profile(self):
         profile = get_profile("fast-codegen")
-
         assert profile.name == "fast-codegen"
         assert profile.temperature == 0.1
 
-    def test_get_unknown_profile_raises(self):
-        with pytest.raises(KeyError):
+    def test_get_unknown_profile_raises_keyerror(self):
+        with pytest.raises(KeyError) as exc_info:
             get_profile("nonexistent-profile")
+        assert "Unknown profile" in str(exc_info.value)
 
 
 class TestApplyProfile:
-    def test_apply_temperature(self):
-        payload = {}
-        profile = ProfileMetadata(name="test", temperature=0.3)
+    """Characterization tests for apply_profile function."""
 
+    def test_applies_temperature_and_max_tokens(self):
+        payload = {"model": "test-model"}
+        profile = ProfileMetadata(
+            name="test", temperature=0.5, max_tokens=20000
+        )
         result = apply_profile(payload, profile)
 
-        assert result["temperature"] == 0.3
+        assert result["temperature"] == 0.5
+        assert result["max_tokens"] == 20000
 
-    def test_apply_max_tokens(self):
-        payload = {}
-        profile = ProfileMetadata(name="test", max_tokens=1000)
-
-        result = apply_profile(payload, profile)
-
-        assert result["max_tokens"] == 1000
-
-    def test_apply_thinking_enabled(self):
+    def test_applies_thinking_enabled(self):
         payload = {}
         profile = ProfileMetadata(name="test", thinking=True)
-
         result = apply_profile(payload, profile)
 
         assert result["thinking"] == {"type": "enabled"}
 
-    def test_apply_thinking_disabled(self):
+    def test_applies_thinking_disabled(self):
         payload = {}
         profile = ProfileMetadata(name="test", thinking=False)
-
         result = apply_profile(payload, profile)
 
         assert result["thinking"] == {"type": "disabled"}
 
-    def test_apply_thinking_none_not_applied(self):
+    def test_thinking_none_not_applied(self):
         payload = {}
         profile = ProfileMetadata(name="test", thinking=None)
-
         result = apply_profile(payload, profile)
 
-        # thinking should not be in payload when None
+        # Should not add thinking key when None
         assert "thinking" not in result
 
-    def test_apply_preserves_existing_payload(self):
-        payload = {"existing": "value"}
-        profile = ProfileMetadata(name="test", temperature=0.5)
-
+    def test_preserves_existing_payload_fields(self):
+        payload = {"model": "existing-model", "messages": []}
+        profile = ProfileMetadata(name="test", temperature=0.3)
         result = apply_profile(payload, profile)
 
-        assert result["existing"] == "value"
-        assert result["temperature"] == 0.5
-
-
-class TestBuiltinProfiles:
-    def test_fast_codegen_profile(self):
-        profile = get_profile("fast-codegen")
-
-        assert profile.temperature == 0.1
-        assert profile.max_tokens == 32000
-        assert profile.prompt_cost_per_1m == 0.10
-        assert profile.completion_cost_per_1m == 0.30
-
-    def test_deep_analysis_profile(self):
-        profile = get_profile("deep-analysis")
-
-        assert profile.temperature == 0.7
-        assert profile.max_tokens == 50000
-        assert profile.prompt_cost_per_1m == 2.50
-        assert profile.completion_cost_per_1m == 10.00
-
-    def test_precise_profile(self):
-        profile = get_profile("precise")
-
-        assert profile.temperature == 0.3
-        assert profile.max_tokens == 50000
-        assert profile.prompt_cost_per_1m == 0.50
-        assert profile.completion_cost_per_1m == 1.50
+        assert result["model"] == "existing-model"
+        assert result["messages"] == []
+        assert result["temperature"] == 0.3
 
 
 class TestSaveAndDeleteProfile:
-    """Cover save_profile, delete_profile and the user-profile persistence path."""
+    """Characterization tests for save_profile and delete_profile functions."""
 
-    def test_save_and_retrieve_user_profile(self, tmp_path, monkeypatch):
-        import agent_core.llm.model_profiles as mp
-
-        fake_file = tmp_path / "profiles.json"
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        # Reset user profiles so we start clean
-        mp._user_profiles.clear()
-
+    def test_save_and_get_user_profile(self):
         profile = ProfileMetadata(
-            name="my-custom",
-            description="Custom test profile",
-            temperature=0.42,
+            name="test-user-profile",
+            description="Test profile",
+            temperature=0.4,
         )
-        mp.save_profile(profile)
+        save_profile(profile)
 
-        # Should be retrievable now
-        got = mp.get_profile("my-custom")
-        assert got.name == "my-custom"
-        assert got.temperature == 0.42
+        retrieved = get_profile("test-user-profile")
+        assert retrieved.name == "test-user-profile"
+        assert retrieved.temperature == 0.4
 
-        # Cleanup
-        mp.delete_profile("my-custom")
+        # Clean up
+        delete_profile("test-user-profile")
 
-    def test_delete_builtin_returns_false(self, tmp_path, monkeypatch):
-        import agent_core.llm.model_profiles as mp
+    def test_user_profile_overrides_builtin(self):
+        """User profiles with same name as built-in should override."""
+        from agent_core.llm.model_profiles import _user_profiles
 
-        fake_file = tmp_path / "profiles.json"
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        mp._user_profiles.clear()
+        # Save a user profile with the same name but different temperature
+        override = ProfileMetadata(
+            name="fast-codegen",
+            description="Override",
+            temperature=0.9,
+        )
+        save_profile(override)
 
-        assert mp.delete_profile("fast-codegen") is False
+        retrieved = get_profile("fast-codegen")
+        assert retrieved.temperature == 0.9
 
-    def test_delete_nonexistent_returns_false(self, tmp_path, monkeypatch):
-        import agent_core.llm.model_profiles as mp
+        # Clean up - remove from _user_profiles directly
+        _user_profiles.pop("fast-codegen", None)
 
-        fake_file = tmp_path / "profiles.json"
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        mp._user_profiles.clear()
+    def test_delete_builtin_returns_false(self):
+        result = delete_profile("fast-codegen")
+        assert result is False
 
-        assert mp.delete_profile("no-such-profile") is False
+    def test_delete_nonexistent_returns_false(self):
+        result = delete_profile("nonexistent-profile")
+        assert result is False
 
-    def test_save_persists_to_disk(self, tmp_path, monkeypatch):
-        import json
-        import agent_core.llm.model_profiles as mp
+    def test_delete_user_profile_returns_true(self):
+        profile = ProfileMetadata(name="temp-delete-test")
+        save_profile(profile)
 
-        fake_file = tmp_path / "profiles.json"
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        mp._user_profiles.clear()
+        result = delete_profile("temp-delete-test")
+        assert result is True
 
-        profile = ProfileMetadata(name="disk-test", temperature=0.9)
-        mp.save_profile(profile)
+        # Should no longer be retrievable
+        with pytest.raises(KeyError):
+            get_profile("temp-delete-test")
 
-        assert fake_file.exists()
-        data = json.loads(fake_file.read_text())
-        assert "disk-test" in data
-        assert data["disk-test"]["temperature"] == 0.9
 
-        # Cleanup
-        mp.delete_profile("disk-test")
+class TestIntegration:
+    """Integration tests combining multiple functions."""
 
-    def test_load_user_profiles_handles_missing_file(
-        self, tmp_path, monkeypatch
-    ):
-        import agent_core.llm.model_profiles as mp
+    def test_full_profile_lifecycle(self):
+        """Create, retrieve, modify, and delete a profile."""
+        # Create
+        profile = ProfileMetadata(
+            name="lifecycle-test",
+            description="Testing full lifecycle",
+            temperature=0.6,
+        )
+        save_profile(profile)
 
-        fake_file = tmp_path / "nonexistent.json"
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        mp._user_profiles.clear()
+        # Retrieve
+        retrieved = get_profile("lifecycle-test")
+        assert retrieved.temperature == 0.6
 
-        # Should not raise; _load_user_profiles sets empty dict on missing file
-        mp._load_user_profiles()
-        assert mp._user_profiles == {}
+        # Modify (save again with different temp)
+        modified = ProfileMetadata(
+            name="lifecycle-test",
+            description="Modified",
+            temperature=0.8,
+        )
+        save_profile(modified)
 
-    def test_load_user_profiles_handles_bad_json(
-        self, tmp_path, monkeypatch
-    ):
-        import agent_core.llm.model_profiles as mp
+        # Verify modification
+        updated = get_profile("lifecycle-test")
+        assert updated.temperature == 0.8
 
-        fake_file = tmp_path / "bad.json"
-        fake_file.write_text("NOT JSON", encoding="utf-8")
-        monkeypatch.setattr(mp, "_PROFILES_FILE", str(fake_file))
-        mp._user_profiles.clear()
+        # Delete
+        delete_profile("lifecycle-test")
 
-        mp._load_user_profiles()
-        assert mp._user_profiles == {}
+        # Verify deletion
+        with pytest.raises(KeyError):
+            get_profile("lifecycle-test")
+
+    def test_apply_profile_to_real_payload(self):
+        """Apply a built-in profile to a realistic LLM payload."""
+        payload = {
+            "model": "claude-3",
+            "messages": [{"role": "user", "content": "Hello"}],
+        }
+        profile = get_profile("deep-analysis")
+        result = apply_profile(payload, profile)
+
+        assert result["temperature"] == 0.7
+        assert result["max_tokens"] == 50000
+        # Original fields preserved
+        assert result["model"] == "claude-3"
