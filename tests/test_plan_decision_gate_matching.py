@@ -36,7 +36,9 @@ import pytest
 
 from agent_core.commands.plan_decision_gate import (
     PlanDecisionGate,
+    _is_active,
     _is_path_like,
+    _normalize_path,
     _references_decision,
 )
 
@@ -200,3 +202,94 @@ class TestTruePositivesStillCaught:
         result = gate.validate(bad)
         assert result.passed is False
         assert any("007" in v for v in result.violations)
+
+
+class TestDecisionStatusNormalization:
+    """A missing or unknown status counts as active; only known ones retire."""
+
+    def test_missing_status_is_active(self) -> None:
+        """A hand-written entry with no status must still constrain plans."""
+        assert _is_active({}) is True
+
+    def test_empty_status_is_active(self) -> None:
+        assert _is_active({"status": "   "}) is True
+
+    def test_unknown_status_is_active(self) -> None:
+        assert _is_active({"status": "proposed"}) is True
+
+    def test_known_inactive_statuses_are_inactive(self) -> None:
+        for status in ("superseded", "archived", "void"):
+            assert _is_active({"status": status}) is False
+
+    def test_status_is_case_and_whitespace_insensitive(self) -> None:
+        assert _is_active({"status": "  ACTIVE "}) is True
+        assert _is_active({"status": "Superseded"}) is False
+
+
+class TestNormalizePath:
+    """Normalization keeps the trailing slash that marks a guarded directory."""
+
+    def test_leading_dot_slash_is_stripped_repeatedly(self) -> None:
+        assert _normalize_path("././agent.py") == "agent.py"
+
+    def test_backticks_and_case_are_normalized(self) -> None:
+        assert _normalize_path("`Agent\\Core\\File.py`") == "agent/core/file.py"
+
+    def test_trailing_slash_survives(self) -> None:
+        """The slash is what distinguishes a guarded directory from a file."""
+        assert _normalize_path("./Agent_Core/Security/") == "agent_core/security/"
+
+
+class TestLoadDecisions:
+    """Loading is defensive: a broken or absent store disables the gate quietly."""
+
+    def test_missing_file_yields_no_decisions(self, tmp_path: pathlib.Path) -> None:
+        gate = PlanDecisionGate(tmp_path)
+        assert gate._load_decisions() == []
+        # The empty result is cached, so a later call does not re-read the disk.
+        assert gate._decisions == []
+
+    def test_result_is_cached_between_calls(self, tmp_path: pathlib.Path) -> None:
+        (tmp_path / ".decisions.json").write_text(
+            '[{"id": "001", "status": "active"}]', encoding="utf-8"
+        )
+        gate = PlanDecisionGate(tmp_path)
+        first = gate._load_decisions()
+        assert [d["id"] for d in first] == ["001"]
+        assert gate._load_decisions() is first
+
+    def test_corrupt_json_yields_no_decisions(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        """A half-written .decisions.json must not crash plan execution."""
+        (tmp_path / ".decisions.json").write_text("{not json", encoding="utf-8")
+        gate = PlanDecisionGate(tmp_path)
+        assert gate._load_decisions() == []
+
+    def test_inactive_decisions_are_filtered_out(self, tmp_path: pathlib.Path) -> None:
+        (tmp_path / ".decisions.json").write_text(
+            '[{"id": "001", "status": "active"},'
+            ' {"id": "002", "status": "superseded"},'
+            ' {"id": "003"}]',
+            encoding="utf-8",
+        )
+        gate = PlanDecisionGate(tmp_path)
+        assert [d["id"] for d in gate._load_decisions()] == ["001", "003"]
+
+
+class TestPathMatchingEdgeCases:
+    """Blank plan paths are skipped, and a plan directory can cover a guarded file."""
+
+    def test_blank_plan_path_is_skipped(self, gate: PlanDecisionGate) -> None:
+        """A whitespace-only entry must not match, but must not stop the loop."""
+        assert gate._path_matches("agent.py", {"   ", "agent.py"}) is True
+        assert gate._path_matches("agent.py", {"   "}) is False
+
+    def test_plan_directory_covers_guarded_file(self, gate: PlanDecisionGate) -> None:
+        """Plan says `agent_core/security/`, decision guards the file beneath it."""
+        assert (
+            gate._path_matches(
+                "agent_core/security/allowlist.py", {"agent_core/security/"}
+            )
+            is True
+        )

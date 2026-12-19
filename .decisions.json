@@ -10498,5 +10498,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "511",
+    "date": "2026-12-19T00:50:41+00:00",
+    "title": "Change tests/test_plan_decision_gate_matching.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_plan_decision_gate_matching.py [verify] py_compile ✓ [verify] ruff style 2 (advisory - do not edit again just for formatting): test_plan_decision_gate_matching.py:39: F",
+    "decision": "edit modified tests/test_plan_decision_gate_matching.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_plan_decision_gate_matching.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "512",
+    "date": "2026-12-19T00:55:09+00:00",
+    "title": "Change tests/test_plan_verifier.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_plan_verifier.py [verify] py_compile ✓ [verify] ruff style 6 (advisory - do not edit again just for formatting): test_plan_verifier.py:40: F401 [*] `agent_core.commands",
+    "decision": "edit modified tests/test_plan_verifier.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_plan_verifier.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

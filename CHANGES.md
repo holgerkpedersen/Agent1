@@ -1,3 +1,54 @@
+## 2026-12-19 - test(commands): plan_decision_gate 100%, plan_verifier 100%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme with the two deterministic plan gates. Both modules are now at
+**100%** statement coverage:
+
+- `tests/test_plan_decision_gate_matching.py` (+93 lines, 44 tests total):
+  `agent_core/commands/plan_decision_gate.py` **100%** (96 statements, 0
+  misses). The new cases pin three behaviours that were only implied:
+  `_is_active` treats a missing, blank or unknown `status` as *active* (only
+  `superseded` / `archived` / `void` retire a decision) and compares
+  case-insensitively; `_normalize_path` strips repeated `./`, folds Windows
+  separators and **keeps** the trailing slash that marks a guarded directory;
+  `_load_decisions` is defensive — an absent or half-written `.decisions.json`
+  yields an empty list instead of crashing plan execution, the result is
+  cached, and inactive entries are filtered out. A plan directory
+  (`agent_core/security/`) now has an explicit test that it covers the guarded
+  file beneath it, and a blank plan path is proven to be skipped without
+  aborting the scan.
+- `tests/test_plan_verifier.py` (+204 lines, 83 tests total):
+  `agent_core/commands/plan_verifier.py` **100%** (249 statements, 0 misses).
+  Covers claim extraction (`_looks_like_path` rejects globs, anchors and URLs;
+  `_norm` never eats an absolute POSIX root), the unreadable-module signals
+  (`_top_level_names` returns `unreadable (SyntaxError)` /
+  `unreadable (FileNotFoundError)` rather than raising), duplicate-definition
+  edge cases (non-`.py` and missing files skipped, unparsable module reported
+  as a finding, same name in different directories not a collision), top-level
+  assignments as entity names, the malformed-JSON envelope fallback in
+  `_json_tool_envelope`, `_foreign_abs_paths` not flagging a not-yet-created
+  path inside the workspace, and the `PlanVerifier` facade's three methods
+  including the dangerous-operation blocklist (`rm -rf`, `git reset --hard`,
+  `git clean -f`, `del /s`, `format C:`).
+
+**Reason**: these two gates decide whether a generated plan is allowed to be
+written at all. `plan_verifier.PlanVerifier` had no reference anywhere in the
+repo, so its safety blocklist had never executed in a test — a regression that
+deleted a dangerous pattern would have passed CI silently. The gate matching
+rules are equally load-bearing in the other direction: a false positive blocks a
+legitimate plan, and a false negative lets a plan contradict a settled decision.
+
+**Files**: `tests/test_plan_decision_gate_matching.py`,
+`tests/test_plan_verifier.py`, `CHANGES.md`.
+
+**Verification**: `python -m pytest tests/test_plan_decision_gate_matching.py
+tests/test_plan_verifier.py -q` -> 127 tests collected, all passed (44 + 83).
+Coverage: `agent_core\commands\plan_decision_gate.py 96 0 100%`;
+`agent_core\commands\plan_verifier.py 249 0 100%`.
+Guard suite `python -m pytest tests/test_no_redef_guard.py
+tests/test_dead_assignment_guard.py tests/test_unique_test_basenames.py
+tests/test_lint_guard.py -q` -> 33 passed in 6.99s.
+
 ## 2026-12-19 - test(commands): session_cmd 100%, implement_safety 100%, cleanup_cmd 99%, model_catalog 100%
 
 **Change**: extended the highest-value untested command coverage on the
