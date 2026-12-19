@@ -407,8 +407,9 @@ class ReplaySession:
                 f"profile={self.profile}\n    prompt: {prompt}"
             )
         if kind == "step_start":
-            it = ev.get("iteration", "?")
-            return f"{header}\n    step_start iteration={it}"
+            if "iteration" not in ev:
+                return header
+            return f"{header}\n    step_start iteration={ev['iteration']}"
         return header
 
 
@@ -779,7 +780,7 @@ class ReconstructCommand(Command):
                     print("  (start of trace)")
             elif resp.startswith("g") or resp.startswith("goto"):
                 parts = resp.replace("goto", "").split()
-                if len(parts) >= 2 and parts[0] in ("", "g"):
+                if len(parts) == 2 and parts[0] in ("", "g"):
                     try:
                         session.goto(int(parts[1]))
                     except ValueError:
@@ -848,7 +849,7 @@ class ReconstructCommand(Command):
         args = _parse_args(nxt)
         p = str(args.get("path", "")).replace("\\", "/")
         current = session.file_state_at_cursor(p) or ""
-        if nxt.get("kind") == "write":
+        if nxt.get("tool") == "write":
             print(
                 f"  upcoming write -> {p} ({len(str(args.get('content', '')))} bytes)"
             )
@@ -889,9 +890,13 @@ class ReconstructCommand(Command):
             f"under prefix {prefix}"
         )
         for p, content in final.items():
-            # Resolve target: if prefix is the workspace and path is absolute,
-            # write in place; otherwise stage under prefix.
-            target = p
+            # Resolve target: if prefix is the workspace, write in place
+            # (relative paths resolve against the workspace, never the cwd);
+            # otherwise stage under prefix by basename.
             if prefix and prefix != agent.workspace:
                 target = os.path.join(prefix, os.path.basename(p))
+            elif not os.path.isabs(p):
+                target = os.path.join(agent.workspace, p)
+            else:
+                target = p
             save_file_py(target, content, auto_yes=False)

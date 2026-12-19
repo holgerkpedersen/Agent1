@@ -1,3 +1,43 @@
+## 2026-12-19 - test(commands): reconstruct_cmd 0% -> 95%, 4 replay bugs fixed
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. New `tests/test_reconstruct_cmd.py` (103 tests) covers
+`agent_core/commands/reconstruct_cmd.py` end to end: `_apply_edit`, `_shorten`,
+`_parse_args`, the mutation predicates, `_parse_trace`, `_resolve_range`, the
+main `execute()` write path (dry-run/force/unchanged/dedup) and the whole
+`replay` subcommand — argument validation, `ReplaySession` navigation
+(next/prev/goto/file_state_at_cursor/next_file_event/final_state), `describe()`
+rendering per event kind, the interactive loop and both `--apply` paths.
+
+Four real implementation bugs surfaced while writing those tests:
+
+- `_replay_show_diff` tested `nxt.get("kind") == "write"`, but file mutation
+  events always have `kind == "tool_result"` with the *tool* in `tool`. The write
+  preview never printed "upcoming write" and silently took the edit branch.
+  Now keyed on `nxt.get("tool") == "write"`.
+- `describe()` for `step_start` fabricated `iteration=?` when the event carried
+  no `iteration` key; the guard explicitly expects header-only output. Now
+  emits the header alone unless the key is present.
+- `goto` accepted `g 1 2` (extra tokens silently ignored) via `len(parts) >= 2`.
+  Now requires exactly two parts, so the documented `usage: g <n>` fires.
+- `_replay_apply` passed relative reconstructed paths straight to
+  `save_file_py`, which resolved them against the *process cwd* rather than the
+  workspace — `--apply` could write outside the workspace it was given. Relative
+  targets now resolve against `agent.workspace`; `--save-prefix` staging by
+  basename is unchanged.
+
+**Tests**: `tests/test_reconstruct_cmd.py` — 103 tests, 27-32s (Windows),
+`reconstruct_cmd.py` at 95% (28 misses: defensive OSError/JSON branches and the
+`interactive` export tail). Three assertions in the new file were themselves
+wrong and were corrected to the real contract (the `--apply` in-place path now
+asserts the resolved workspace-joined target; the interactive feed order puts
+`p` at cursor 1, matching its own comment).
+
+**Verification**: `python -m pytest tests/test_reconstruct_cmd.py -q --no-cov
+-p no:cacheprovider` -> 103 passed, 27.64s. Coverage via `python -m coverage
+run --source=agent_core.commands.reconstruct_cmd -m pytest ...; coverage
+report -m`.
+
 ## 2026-12-19 - fix(decisions): load_decisions no longer erases stale affected_files
 
 **Change**: `agent_core/decisions.py` — `normalize_affected_files()` gained a
