@@ -1,3 +1,29 @@
+## 2026-12-19 - test(commands): entities_cmd 24% -> 98%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. `agent_core/commands/entities_cmd.py` is now at **98%** statement
+coverage (54 statements, 1 miss — was 24% with 41 misses; the single
+remaining miss is the `TYPE_CHECKING` import on line 10, which never runs).
+
+- `tests/test_entities_cmd.py` (new, 15 tests):
+  - **Argument validation** — fewer than two positionals, and a lone
+    `--force` (or two of them) that passes the arity check but leaves no
+    inputs, both print `Usage: entities ...` and never call the LLM.
+  - **Output conflict gate** — pointing the output at one of its own inputs
+    is refused even with `--force`, the input file survives byte-identical
+    and `agent.llm.chat` is never awaited; an existing output file is also
+    refused without `--force`.
+  - **Missing input** — an unresolvable analysis path prints
+    `File not found` instead of raising.
+  - **Clean output** — written with no Verification Report marker appended
+    and no confirmation prompt.
+  - **Flagged output gate** — broken python blocks HALT in autonomous mode
+    (safe default, nothing written), `--force` writes the doc with the
+    Verification Report attached, an explicit `y` at the prompt writes it,
+    and an explicit `n` halts.
+  - **Output routing** — a bare `entities.md` argument lands in the input's
+    own `.docs/<stamp>/` run folder and creates no extra run folder.
+
 ## 2026-12-19 - test(commands): proposal_core 95% -> 100%
 
 **Change**: continued the "high value candidates for next round" coverage
