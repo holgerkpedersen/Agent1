@@ -1,3 +1,53 @@
+## 2026-12-19 - test(commands): analyze_cmd 38% -> 99%
+
+**Change**: next candidate from the coverage programme. `analyze` had only its
+two regex helpers under test; the command body, the directory sampler, the
+flag handling and the iterative deep-analysis loop were unexercised.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/analyze_cmd.py` | 38% | **99%** | 197 | 1 (line 14) |
+
+The single remaining miss is the `if TYPE_CHECKING:` import — never executed at
+runtime. Before-figure is `tests/test_analyze_helpers.py` alone; after-figure
+adds `tests/test_analyze_cmd_branches.py`.
+
+- `tests/test_analyze_cmd_branches.py` (new, 33 tests): the whole command
+  surface, with a recording LLM stub and a fake agent whose `read_file` raises
+  on injected paths.
+  - **Directory sampling** — `_collect_directory_files` keeps only analyzable
+    suffixes, skips `.hidden` and `__pycache__` directories and honours the
+    file cap.
+  - **Flags** — `--desc "q"` switches to a deep pass with the question in the
+    prompt; a trailing `--desc` with no value is dropped and the plain
+    `analyze_code` path runs; `--deep` alone asks for a thorough analysis.
+  - **`--stdin`** — text is analysed with the default question, `--desc`
+    overrides it, and blank stdin reports `Error: No text provided.` without
+    calling the LLM.
+  - **Targets** — no path analyzes the whole workspace; a directory lists its
+    files and skips binaries; an empty directory reports that nothing is
+    analyzable; an unreadable file is skipped; the character budget drops an
+    over-budget chunk; a missing file prints the reader error and no LLM call
+    is made.
+  - **Output guards** — a one-character or illegal-character output name is
+    rejected before any write, and a bare name that IS the analysed file passes
+    the name check and is stopped by the input-clobber rule instead (the source
+    stays intact). A valid name writes the header plus the analysis.
+  - **Deep loop** — a local import is followed in round 0, a read failure warns
+    and continues, and an erroring import is cached so a later reference is
+    skipped instead of re-read. A round-1 answer that references a new file
+    triggers round 2 with the referenced content in the prompt, a failing
+    reference read warns, an already-read reference is not re-read, the import
+    and per-round reference caps hold (5 and 4), and a directory on another
+    drive falls back to the raw root when `os.path.relpath` raises `ValueError`.
+  - **Metadata** — `name` is `analyze` and `help_text` names every flag and the
+    whole-workspace default.
+
+**Verification**: `python -m pytest tests/test_analyze_cmd_branches.py -q
+--no-header -p no:cacheprovider -o addopts=""` -> 33 passed, 4.80s. Combined
+run with `tests/test_analyze_helpers.py` -> 53 passed, 6.60s, coverage 99%
+(missing line 14 only).
+
 ## 2026-12-19 - test(commands): perf_cmd 23% -> 99%, self_heal_cmd 57% -> 99%, taskplan_cmd 15% -> 99%
 
 **Change**: continued the "high value candidates for next round" coverage
