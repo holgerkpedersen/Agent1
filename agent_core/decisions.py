@@ -204,14 +204,18 @@ def _canonical_rel(workspace: str | Path, path: str) -> str | None:
 
 
 def normalize_affected_files(
-    workspace: str | Path, files: list[str] | None
+    workspace: str | Path, files: list[str] | None, *, keep_missing: bool = False
 ) -> list[str]:
     """Canonical workspace-relative forms for *files*.
 
     - relative entries are resolved against the workspace
     - absolute entries are relativized when under the workspace
     - entries that do not resolve under the workspace (e.g. ``../ReactAgent``
-      escapes) or do not exist are dropped
+      escapes) are always dropped
+    - entries that do not exist on disk are dropped unless ``keep_missing`` is
+      true.  A stored record's claim is evidence: ``load_decisions`` keeps it
+      (``keep_missing=True``) so ``find_stale_decisions`` can report the stale
+      reference (decision #054) and a load/save round-trip no longer erases it
     - doc basenames (e.g. ``project_analysis.md``) fall back to the newest
       ``.docs/<ts>/`` run folder via ``find_doc``
     """
@@ -230,7 +234,9 @@ def normalize_affected_files(
             found = find_doc(str(ws), f.rsplit("/", 1)[-1])
             if found:
                 rel = _canonical_rel(ws, found)
-            if rel is None or not (ws / rel).exists():
+            if rel is None:
+                continue
+            if not (ws / rel).exists() and not keep_missing:
                 continue
         if rel not in out:
             out.append(rel)
@@ -250,13 +256,16 @@ def load_decisions(workspace: str | Path) -> list[dict[str, Any]]:
     except (json.JSONDecodeError, OSError):
         return []
     # Normalize legacy affected_files so matching is on ONE canonical form.
+    # ``keep_missing`` preserves a stored claim whose file is gone: dropping it
+    # here made ``find_stale_decisions`` / ``decide review`` blind to stale
+    # references (decision #054) and let load→save silently erase the evidence.
     # Also normalize tags: stored records may carry null/non-list values,
     # which would otherwise crash consumers that slice them (e.g. decide list).
     # And date: some records store the timestamp under ``created_at`` instead
     # of ``date``; unify on ``date`` so list/show never KeyError on it.
     for d in decisions:
         d["affected_files"] = normalize_affected_files(
-            workspace, d.get("affected_files")
+            workspace, d.get("affected_files"), keep_missing=True
         )
         tags = d.get("tags")
         d["tags"] = tags if isinstance(tags, list) else []

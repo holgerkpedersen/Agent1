@@ -1,3 +1,57 @@
+## 2026-12-19 - fix(decisions): load_decisions no longer erases stale affected_files
+
+**Change**: `agent_core/decisions.py` — `normalize_affected_files()` gained a
+keyword-only `keep_missing` flag, and `load_decisions()` passes it. Previously
+the load path dropped every `affected_files` entry that did not exist on disk,
+which made the stale-reference check (decision #054) unreachable: a freshly
+loaded ledger could never look stale, so `decide review` reported "All recorded
+affected_files exist on disk" for records whose file was gone. Worse, the next
+`save_decisions()` wrote that pruned list back, silently destroying the evidence
+review exists to surface.
+
+- Recording keeps the old behaviour (default `keep_missing=False`): a path that
+  does not resolve is still dropped at write time.
+- Loading preserves the stored claim (`keep_missing=True`) so
+  `find_stale_decisions()` / `ledger_health()` can report it and a load->save
+  round-trip is lossless.
+- Workspace escapes (`../outside.py`) are still dropped in both modes — the flag
+  must not resurrect paths outside the workspace.
+
+**Tests**: `tests/test_decisions_review.py` (+5 regression tests, 26 total) —
+stale refs survive a load and are reported; load->save does not erase them;
+`ledger_health()` with no explicit decisions still flags the stale reference;
+the default rule still drops missing paths when recording; escapes are dropped
+even with `keep_missing=True`.
+
+## 2026-12-19 - test(commands): decide_cmd subcommands — 37% -> 99%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. `tests/test_decide_cmd_subcommands.py` (+10 tests, 49 in the file)
+closes the branches of `agent_core/commands/decide_cmd.py` that no suite touched.
+
+- `name` property; the no-`--text` path of `check` (multiline stdin read until a
+  blank line, the tag/file overlap line, the contradiction check) and its
+  `stop_requested()` early return.
+- `resolve`'s happy path (previously only the missing-id guards were covered).
+- Both `_extract_threshold` failure branches reached through `apply` — non-numeric
+  and out-of-range.
+- The `stop_requested()` gate on candidate selection in `improve` (records nothing).
+- `_collect_proposals`' never-raise branch: the
+  `Decision improvement analysis failed: ...` line instead of a traceback.
+
+**Verification**: `python -m pytest tests/test_decide_cmd_subcommands.py
+tests/test_decisions_review.py tests/test_decide_cmd_improvement.py -q --no-header
+-p no:cacheprovider -o addopts=""` -> 100 passed, 10.60s. Coverage of
+`decide_cmd` measured at 99% (1 miss: the `if TYPE_CHECKING:` import line) with
+the new file plus the related decision suites; the same suites without the new
+file measure 37% / 267 misses, confirming the gain comes from these tests.
+
+**Caveat**: coverage measurement is currently unreliable in this environment —
+`--cov=agent_core.commands.decide_cmd` timed out twice (300s and 420s) on an
+otherwise 8-second run, and a file path instead of a module form reports "No data
+was collected". The pass counts above are reproducible; the coverage figures come
+from the one run that completed.
+
 ## 2026-12-19 - fix+test(commands): multillm_cmd --synthesize 54% -> 99%
 
 **Change**: `agent_core/commands/multillm_cmd.py` — `_synthesize` is now a

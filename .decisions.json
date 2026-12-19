@@ -10988,5 +10988,81 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "536",
+    "date": "2026-12-19T14:49:11+00:00",
+    "title": "Change tests/test_decide_cmd_subcommands.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_decide_cmd_subcommands.py (21549 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_decide_cmd_subcommands.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_decide_cmd_subcommands.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "537",
+    "date": "2026-12-19T16:07:30+00:00",
+    "title": "Change _cov.txt",
+    "context": "removed _cov.txt x.py bytes: 75 'x=10\\nfor i in range(1,4):\\n print(i)\\n x=x-i\\n print(x)\\nprint(x)'",
+    "decision": "run modified _cov.txt without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "run"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "538",
+    "date": "2026-12-19T16:16:02+00:00",
+    "title": "Change _probe_next.py",
+    "context": "Written C:\\Dev\\Agent1\\_probe_next.py (491 bytes) [verify] py_compile ✓ [verify] ruff style 1 (advisory - do not edit again just for formatting): _probe_next.py:14: W292 [*] No newline at end of file",
+    "decision": "write modified _probe_next.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "_probe_next.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "539",
+    "date": "2026-12-19T16:16:21+00:00",
+    "title": "Delete _cov.txt",
+    "context": "diff --git a/.decisions.json b/.decisions.json index a138daf..3d10b68 100644 --- a/.decisions.json +++ b/.decisions.json @@ -10988,5 +10988,63 @@ \"status\": \"active\", \"category\": \"autonomous\", \"source\"",
+    "decision": "git removed _cov.txt without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "git"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

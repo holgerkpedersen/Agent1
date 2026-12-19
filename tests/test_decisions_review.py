@@ -255,3 +255,98 @@ def test_ledger_health_clean(tmp_path):
     assert report["stale"] == []
     assert report["open_contradictions"] == []
     assert report["meta_warnings"] == []
+
+
+# ── stale refs survive a load (regression, decision #054) ─────────────────
+
+def _store(ws, records) -> None:
+    import json
+
+    (ws / ".decisions.json").write_text(
+        json.dumps(records, indent=2), encoding="utf-8"
+    )
+
+
+def _record(decision_id: str, files: list[str]) -> dict:
+    return {
+        "id": decision_id,
+        "date": "2026-01-01T00:00:00+00:00",
+        "title": f"d{decision_id}",
+        "context": "",
+        "decision": "d",
+        "rationale": "",
+        "affected_files": files,
+        "tags": [],
+        "contradictions": [],
+        "status": "active",
+        "category": "",
+    }
+
+
+def test_load_decisions_keeps_missing_refs_so_review_sees_stale(tmp_path):
+    """Regression: ``load_decisions`` pruned non-existent affected_files, so a
+    ledger loaded fresh could never look stale and ``decide review`` reported
+    "All recorded affected_files exist on disk" for a record whose file is gone
+    (decision #054).  The stored claim must survive the load."""
+    from agent_core.decisions import load_decisions
+
+    (tmp_path / "gone.py").write_text("x", encoding="utf-8")
+    _store(tmp_path, [_record("001", ["gone.py"])])
+    (tmp_path / "gone.py").unlink()
+
+    loaded = load_decisions(tmp_path)
+    assert loaded[0]["affected_files"] == ["gone.py"]
+    stale = find_stale_decisions(tmp_path, loaded)
+    assert [d["id"] for d in stale] == ["001"]
+    assert stale[0]["_missing_files"] == ["gone.py"]
+
+
+def test_load_then_save_does_not_erase_missing_refs(tmp_path):
+    """Regression: load→save silently deleted stale references from the JSON
+    ledger, destroying the evidence review is meant to surface."""
+    import json
+
+    from agent_core.decisions import load_decisions, save_decisions
+
+    (tmp_path / "gone.py").write_text("x", encoding="utf-8")
+    _store(tmp_path, [_record("001", ["gone.py"])])
+    (tmp_path / "gone.py").unlink()
+
+    save_decisions(tmp_path, load_decisions(tmp_path))
+    stored = json.loads((tmp_path / ".decisions.json").read_text(encoding="utf-8"))
+    assert stored[0]["affected_files"] == ["gone.py"]
+
+
+def test_ledger_health_reports_stale_from_stored_ledger(tmp_path):
+    """End-to-end: ledger_health with no explicit decisions loads the ledger
+    and still flags the stale reference."""
+    (tmp_path / "gone.py").write_text("x", encoding="utf-8")
+    _store(tmp_path, [_record("001", ["gone.py"])])
+    (tmp_path / "gone.py").unlink()
+
+    report = ledger_health(tmp_path)
+    assert [d["id"] for d in report["stale"]] == ["001"]
+
+
+def test_normalize_affected_files_keeps_missing_only_on_request(tmp_path):
+    """The default rule (used when RECORDING) still drops non-existent paths;
+    only the load path opts into preserving them."""
+    from agent_core.decisions import normalize_affected_files
+
+    (tmp_path / "gone.py").write_text("x", encoding="utf-8")
+    (tmp_path / "gone.py").unlink()
+
+    assert normalize_affected_files(tmp_path, ["gone.py"]) == []
+    assert normalize_affected_files(tmp_path, ["gone.py"], keep_missing=True) == [
+        "gone.py"
+    ]
+
+
+def test_escape_paths_still_dropped_when_keeping_missing(tmp_path):
+    """``keep_missing`` must not resurrect paths outside the workspace."""
+    from agent_core.decisions import normalize_affected_files
+
+    out = normalize_affected_files(
+        tmp_path, ["../outside.py", "gone.py"], keep_missing=True
+    )
+    assert out == ["gone.py"]
