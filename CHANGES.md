@@ -1,3 +1,35 @@
+## 2026-12-19 - test(commands): doctor_cmd 85% -> 98%, paste_cmd 82% -> 97%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. Both modules are now covered up to their `TYPE_CHECKING` import
+line, the only remaining miss in either file.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/doctor_cmd.py` | 85% | **98%** | 48 | 1 (line 19) |
+| `agent_core/commands/paste_cmd.py` | 82% | **97%** | 34 | 1 (line 9) |
+
+- `tests/test_command_paste_and_doctor.py` (new, 12 tests):
+  - **`paste --workspace <path>`** — the flag repoints the NLP loop at the
+    given checkout (stored as an absolute path) while the pasted text still
+    reaches `agent.chat_nlp`; a trailing `--workspace` with no value and a
+    plain `paste` (no flag) both leave `_nlp_workspace` untouched.
+  - **`_hooks_configured`** — this function had 0% coverage. A `git config
+    --get core.hooksPath` returning `.githooks` is True; an unset key (exit 1,
+    empty output) and a different hooks path are False; a missing `git` binary
+    (`FileNotFoundError`) and a timeout both degrade to False instead of
+    crashing a read-only readiness check.
+  - **doctor report** — `[OK  ] hooks: core.hooksPath set` when configured,
+    `[FAIL] hooks: not configured — run --setup` when not, and the directory
+    listing is unchanged afterwards (doctor stays read-only); with no `.git`
+    directory the git call is not even started.
+  - The doctor tests replace `subprocess.run` with a stand-in, so no real git
+    runs and the returncode/output branches execute for real.
+- `agent_core/commands/plan_decision_gate.py` needs no new tests: measured at
+  **100%** (96 statements, 0 misses) once `agent_core/tests/test_plan_workflow.py`
+  is included in the run. The earlier 81% reading came from a command-level
+  coverage run that omitted that file.
+
 ## 2026-12-19 - test(commands): git_cmd 67% -> 97%, help_cmd 73% -> 96%, registry 81% -> 97%
 
 **Change**: continued the "high value candidates for next round" coverage
