@@ -15,7 +15,15 @@ This file pins ``dedupe_repeated_sections`` / ``extract_section`` and the
 analysis-mode dedupe inside ``strip_reasoning``.
 """
 
+import pytest
+
 from agent_core.commands.reasoning_strip import (
+    CHECKMARK,
+    THINK_CLOSE,
+    THINK_OPEN,
+    _clean_analysis_sections,
+    _is_reasoning_line,
+    _strip_taskplan_reasoning,
     dedupe_repeated_sections,
     extract_section,
     strip_reasoning,
@@ -223,3 +231,177 @@ class TestStripReasoningAnalysisDedupe:
         r = "## 7. CLARIFYING QUESTIONS\n- A\n## 7. CLARIFYING QUESTIONS\n- B\n"
         out = strip_reasoning(r, mode="light")
         assert out.count("## 7. CLARIFYING QUESTIONS") == 2
+
+
+#: Leaked chain-of-thought lines, one per detection branch in
+#: ``_is_reasoning_line``.  Each entry is written the way the model actually
+#: emitted it in a ``project_analysis.md`` file.
+_REASONING_LEAKS = [
+    "I need to check the file list first",  # prefix list
+    f"Done {CHECKMARK}",  # checkmark line
+    "Result: Output matches response",  # embedded verdict phrase
+    "Step 3 -> *Proceeds*",  # arrow verdict
+    "So it Proceeds.",  # short trailing "Proceeds."
+    "Module exists? Yes.",  # short Q/A verdict
+    "Checked.",  # bare acknowledgement
+    "1. `agent.py` — description",  # numbered file bullet
+    "## Analysis to critique:",  # critique marker
+    "And then the gate rejects it",  # continuation sentence
+    "```python",  # opening code fence as reasoning
+    "...",  # bare ellipsis
+    "2. Sandbox check before write",  # numbered plan step
+    "4. Context window is large",  # numbered plan step
+    "3. Shell command output",  # numbered plan step
+    "- the provided analysis is shallow",  # bulleted critique preamble
+    '- "No explicit definition" quoted back',  # bulleted quote preamble
+    "-> True, but misses the case",  # arrow contrast
+    "also, the file may not exist",  # continuation sentence
+    "this is the same helper as before",  # self-reference
+    "- **)Verdict**)",  # malformed verdict label
+    "- **Verdict**",  # bare bold label, no content
+    "- **Missed points**: the retry path",  # bold label with content
+    "- Missing metrics: coverage number",  # missing-metrics bullet
+    "does enforce boundary checks already",  # self-argument fragment
+    "if path: return None",  # embedded code snippet
+    "`agent.py` should be used",  # backtick-led line
+    "the file, wait, no. it does not",  # mid-line self-correction
+    "Then let me re-read it once more",  # mid-line "let me re-read"
+    "and then immediately the gate fails",  # continuation sentence
+    "looks like a draft of the report",  # draft phrase
+    "the prompt says",  # exact prompt echo
+    "the prompt says to keep it short",  # prompt echo with tail
+    "The provided analysis says nothing",  # provided-analysis echo
+    "Check tone: formal",  # tone checklist
+    "Format: markdown table",  # format checklist
+    "def safe_path(p):",  # function definition draft
+    "from agent_core import safety",  # short import draft
+    "so `agent.py` uses the secure one",  # conclusion sentence
+    "So `agent.py` actually uses the secure one.",  # exact self-verification line
+    "however, `agent.py` do not validate",  # contrast sentence
+    "path = path[2:]",  # normalisation snippet
+    "path = path[1:]",  # normalisation snippet, other slice
+    "timeout_match = re.search(p, cmd)",  # timeout snippet
+    "all set. producing the report now",  # short acknowledgement
+]
+
+
+class TestIsReasoningLineDetectors:
+    """Every leaked-reasoning branch flags its line."""
+
+    @pytest.mark.parametrize("line", _REASONING_LEAKS)
+    def test_leak_is_flagged(self, line: str) -> None:
+        assert _is_reasoning_line(line.strip()) is True, line
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "## 1. SCOPE",
+            "- audit task",
+            "**BLOCKED:** yes",
+            "## 6. MISSING INFORMATION (BLOCKERS)",
+            "The module reads the config from disk.",
+            "- What weighting defines critical severity?",
+            "def _is_reasoning_line(stripped: str) -> bool:",
+            "## 8. SUCCESS METRICS",
+        ],
+    )
+    def test_real_content_is_kept(self, line: str) -> None:
+        assert _is_reasoning_line(line.strip()) is False, line
+
+    def test_leading_number_and_bold_are_stripped_before_matching(self) -> None:
+        """``3. **Wait, I should verify**`` is still recognised."""
+        assert _is_reasoning_line("3. **Wait, I should verify**") is True
+
+
+class TestStripReasoningTagHandling:
+    """Tag/marker stripping and the fully-wrapped fallback."""
+
+    def test_empty_text_is_returned_as_is(self) -> None:
+        assert strip_reasoning("") == ""
+
+    def test_response_fully_wrapped_in_think_tags_keeps_content(self) -> None:
+        """A whole answer inside think tags is kept, only the tags go."""
+        out = strip_reasoning(f"{THINK_OPEN}## 1. SCOPE\n- keep me{THINK_CLOSE}")
+        assert "keep me" in out
+        assert "think" not in out
+
+    def test_light_mode_drops_taskplan_reasoning_paragraph(self) -> None:
+        r = (
+            "Let's plan the task.\n"
+            "\n"
+            "1. `agent.py` — wire the gate\n"
+        )
+        out = strip_reasoning(r, mode="light")
+        assert "Let's plan" not in out
+        assert "1. `agent.py` — wire the gate" in out
+
+
+class TestStripTaskplanReasoning:
+    """Analysis-mode helpers: taskplan blocks and section cleanup."""
+
+    def test_reasoning_line_and_fragment_are_dropped(self) -> None:
+        r = (
+            "- CRITICAL: do not touch the schema\n"
+            "or XML tags would break\n"
+            "1. `agent.py` — real task\n"
+        )
+        out = _strip_taskplan_reasoning(r)
+        assert "CRITICAL" not in out
+        assert "or XML tags" not in out
+        assert "1. `agent.py` — real task" in out
+
+    def test_blank_line_ends_a_reasoning_block(self) -> None:
+        r = "Let's start\n\nContent after the block\n"
+        out = _strip_taskplan_reasoning(r)
+        assert "Let's start" not in out
+        assert "Content after the block" in out
+
+    def test_task_item_ends_a_reasoning_block(self) -> None:
+        r = "Let's start\n1. `agent.py` — task\n"
+        out = _strip_taskplan_reasoning(r)
+        assert "Let's start" not in out
+        assert "1. `agent.py` — task" in out
+
+
+class TestCleanAnalysisSections:
+    """``_clean_analysis_sections`` header/section extraction."""
+
+    def test_leading_blank_lines_and_header_before_section_one(self) -> None:
+        r = "\n\n# Analysis for workspace\n| meta | value |\n## 1. SCOPE\n- audit\n"
+        out = _clean_analysis_sections(r)
+        assert "# Analysis for workspace" in out
+        assert "## 1. SCOPE" in out
+
+    def test_no_column_zero_section_header_returns_text_unchanged(self) -> None:
+        """An indented ``## 1.`` is not a section header, so nothing is cut."""
+        r = " # indented\n ## 1. SCOPE\n- audit\n"
+        assert _clean_analysis_sections(r) == r
+
+    def test_verification_section_without_refinement_is_appended(self) -> None:
+        r = "## 1. SCOPE\n- audit\n## Verification\n- checked\n"
+        out = _clean_analysis_sections(r)
+        assert "## 1. SCOPE" in out
+        assert "## Verification" in out
+        assert "- checked" in out
+
+    def test_refinement_section_is_cleaned_and_verification_follows(self) -> None:
+        r = (
+            "## 1. SCOPE\n- audit\n"
+            "## Refinement (self-critique)\n"
+            "I need to tighten this\n"
+            "- gap one\n"
+            "## Verification\n- checked\n"
+        )
+        out = _clean_analysis_sections(r)
+        assert "I need to tighten this" not in out
+        assert "- gap one" in out
+        assert "## Verification" in out
+
+
+class TestExtractSectionTail:
+    """``extract_section`` when the marker is the last section."""
+
+    def test_last_section_runs_to_end_of_text(self) -> None:
+        text = "## 1. SCOPE\n- audit\n## 8. SUCCESS METRICS\n- criteria\n"
+        section = extract_section(text, "## 8. SUCCESS METRICS")
+        assert section == "## 8. SUCCESS METRICS\n- criteria"

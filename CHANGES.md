@@ -1,3 +1,37 @@
+## 2026-12-19 - test(commands): reasoning_strip 72% -> 93%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. `agent_core/commands/reasoning_strip.py` is now at **93%**
+statement coverage (268 statements, 19 misses — was 72% with 75 misses).
+
+- `tests/test_reasoning_strip.py` (+128 lines, 81 tests total):
+  - `TestIsReasoningLineDetectors` drives every detection branch of the
+    private `_is_reasoning_line` helper through a table of real leaked
+    chain-of-thought lines (prefix list, checkmark line, embedded
+    "Output matches response" verdict, `-> *Proceeds*` arrow, short
+    "Proceeds."/"Yes." Q&A endings, bare `Checked.`, numbered file and plan
+    bullets, critique markers, code fences, snippets and short imports), and
+    an opposite table proving genuine analysis content (section headers,
+    `**BLOCKED:**`, prose bullets) is **not** dropped.
+  - `TestStripReasoningTagHandling` pins the fully-wrapped fallback: when the
+    whole answer sits inside think tags the content survives and only the tag
+    markers go; empty input is returned unchanged.
+  - `TestStripTaskplanReasoning` and `TestCleanAnalysisSections` cover the
+    light-mode and analysis-mode helpers: reasoning paragraphs and standalone
+    fragments are dropped, numbered task items survive, a blank line or a task
+    item ends a reasoning block, the leading title/meta header is kept, an
+    indented `## 1.` is not treated as a section header, and a `##
+    Verification` heading without a preceding `## Refinement` is still
+    appended.
+  - `TestExtractSectionTail` pins the last-section case: the extract runs to
+    the end of the text.
+- The 19 remaining misses are not reachable through the public API: lines
+  139-183 and 213 are later `startswith` checks already satisfied by entries in
+  `_REASONING_LINE_PREFIXES`, lines 240/243 re-check indented snippets that an
+  earlier regex already caught, and lines 404-405 (`elif not stripped` inside a
+  reasoning block) can never run because the loop already ended the block on an
+  empty line.
+
 ## 2026-12-19 - test(commands): plan_decision_gate 100%, plan_verifier 100%
 
 **Change**: continued the "high value candidates for next round" coverage
