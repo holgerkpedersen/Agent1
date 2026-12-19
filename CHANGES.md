@@ -1,4 +1,93 @@
+## 2026-12-19 - test(commands): perf_cmd 23% -> 99%, self_heal_cmd 57% -> 99%, taskplan_cmd 15% -> 99%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. Three commands had no dedicated suite touching their bodies; all
+three are now covered up to their `TYPE_CHECKING` import line.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/perf_cmd.py` | 23% | **99%** | 162 | 1 (line 22) |
+| `agent_core/commands/self_heal_cmd.py` | 57% | **99%** | 159 | 1 (line 30) |
+| `agent_core/commands/taskplan_cmd.py` | 15% | **99%** | 105 | 1 (line 14) |
+
+- `tests/test_perf_cmd_dashboard.py` (new): the persisted `PerfTracker`
+  (load / save / summary / detail / reset, including the never-raise failure
+  paths) and the whole `PerfCommand` surface — the summary table, `--detail`,
+  `--reset`, `--html` export and the prompt-cache stats block. Only the state
+  file path and the prompt-cache entry points are monkeypatched, so no test
+  writes the developer's live `perf_history.json`; `_PERF_HISTORY_MAX` trimming
+  and a failing `os.replace` are both exercised.
+- `tests/test_self_heal_branches.py` (new): the branches
+  `tests/unit/test_self_heal_cmd.py` left out — the `--rounds` / `--yes`
+  argument loop, the unhappy `_fix_file` paths (unreadable file, LLM error,
+  missing or empty `[PATCH:]` block, unanchored patch, non-compiling patch,
+  write failure) and the multi-round heal loop including revert-on-no-improvement
+  and green-after-heal.
+- `tests/test_taskplan_cmd.py` (new): the module helpers
+  (`_detect_subpackages` / `_collision_scan`, including their non-directory,
+  empty and unreadable-file branches) and the whole `TaskplanCommand` flow:
+  argument validation, output conflict refusal, missing input, existing
+  `entities.py` pickup, `.docs/<stamp>` run-folder resolution and the
+  verification gate (decline / confirm / `--force`). A default-decline fixture
+  keeps the gates from reading stdin.
+
+**Verification**: `python -m pytest tests/test_perf_cmd_dashboard.py
+tests/test_self_heal_branches.py tests/test_taskplan_cmd.py -q --no-header
+-p no:cacheprovider -o addopts=""` -> 84 passed, 10.32s. Before-figures come
+from `tests/unit/test_self_heal_cmd.py` alone; after-figures from the three new
+files plus `tests/unit/test_self_heal_cmd.py` and `tests/test_plan_verifier.py`
+-> 202 passed, 22.35s.
+
+## 2026-12-19 - test(commands): small REPL commands — search_cmd 53% -> 95%, read_cmd 79% -> 95%
+
+**Change**: next candidates from the coverage programme — the small command
+modules that own a user-visible prompt contract. Measured before/after with
+coverage over `agent_core.commands`.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/search_cmd.py` | 53% | **95%** | 19 | 1 (line 8) |
+| `agent_core/commands/read_cmd.py` | 79% | **95%** | 19 | 1 (line 8) |
+| `agent_core/commands/mode_cmd.py` | 89% | **96%** | 28 | 1 (line 17) |
+| `agent_core/commands/run_cmd.py` | 92% | **97%** | 37 | 1 (line 21) |
+| `agent_core/commands/git_cmd.py` | 94% | **97%** | 36 | 1 (line 10) |
+| `agent_core/commands/propose_cmd.py` | 94% | **94%** | 18 | 1 (line 22) |
+
+The remaining miss in every file is the `if TYPE_CHECKING:` import line —
+never executed at runtime. `propose_cmd` already sat at 94% with only that
+miss, so the new assertions are additive regression tests, not a coverage
+gain.
+
+- `tests/test_small_commands_branches.py` (new, 24 tests):
+  - **`search`** — its whole `execute` body was untested. A missing argument
+    prints `Error: Usage: search <query>` and returns `True` (the REPL stays
+    alive); a query is forwarded to `agent.search_file` and the result printed.
+  - **`read`** — same usage guard for a missing path, plus the success path
+    (path forwarded to `agent.read_file`, body printed).
+  - **`run --timeout`** — a non-numeric value is rejected with
+    `--timeout expects seconds (a number).` and the shell command never runs;
+    a flag with no value, and `--timeout 30` with no command left, are both
+    rejected instead of silently falling back to the default timeout.
+  - **`mode`** — `mode build` calls `agent.set_mode("build")` and confirms
+    `Mode set to BUILD`; a bare `mode` in build mode prints
+    `Current mode: build` without the read-only banner; in plan mode it prints
+    `Current mode: plan` **plus** the `Read-only` banner naming
+    `mode build` as the way back.
+  - **`help_text` / `name`** — each command's `help_text` names its own
+    invocation (`read <path>`, `search <query>`, `run <command>`,
+    `git <args>`, `propose <taskplan.md>`) and `mode`'s names both modes.
+  - **`propose`** — forwards to `ImplementCommand` with `--propose` injected,
+    and does not duplicate the flag when the caller already passed it.
+
+**Verification**: `python -m pytest tests/test_small_commands_branches.py -q
+--no-header -p no:cacheprovider -o addopts=""` -> 24 passed, 2.86s. Combined
+run with the related suites (`tests/test_command_git_help_registry.py`,
+`tests/test_run_cmd.py`, `tests/test_plan_mode.py`,
+`tests/test_proposal_core_edges.py`) -> 113 passed, 15.75s, coverage as in the
+table above.
+
 ## 2026-12-19 - test(commands): jev_cmd 79% -> 99%, workspace_cmd 88% -> 99%, mcp_cmd 82% -> 99%
+
 
 **Change**: next candidates from the coverage programme — three command modules
 whose uncovered branches were still the biggest gaps after the previous rounds.
