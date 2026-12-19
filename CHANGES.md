@@ -1,3 +1,42 @@
+## 2026-12-19 - test(commands): git_cmd 67% -> 97%, help_cmd 73% -> 96%, registry 81% -> 97%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. Three REPL-plumbing modules that decide what the user sees at the
+prompt are now covered; every remaining miss in all three is a `TYPE_CHECKING`
+import line, which never executes at runtime.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/git_cmd.py` | 67% | **97%** | 36 | 1 (line 10) |
+| `agent_core/commands/help_cmd.py` | 73% | **96%** | 45 | 2 (lines 17-18) |
+| `agent_core/commands/registry.py` | 81% | **97%** | 31 | 1 (line 9) |
+
+- `tests/test_command_git_help_registry.py` (new, 13 tests):
+  - **`git` argument validation** — an empty argument list and an
+    all-whitespace list (`git    `) both print `Usage: git <args>` and keep the
+    REPL alive instead of reaching a real subprocess call.
+  - **`git` failure paths** — a missing `git` binary reports
+    `git executable not found on PATH` and returns `False`; a 60 s timeout
+    returns `False`, names the command that ran (`git log --oneline`) in the
+    message.
+  - **`git` output handling** — stderr-only output is printed and a non-zero
+    exit code is reported to the caller; an empty stdout+stderr falls back to
+    `(no output, exit code N)`; a clean success returns `True`; `_truncate`
+    caps 5000 chars with a `... [truncated 904 more chars]` marker and passes
+    short text through unchanged.
+  - **`help` typo handling** — `help memori` prints
+    `Unknown command 'memori'. Did you mean:` with each match's synopsis, a
+    far-off name falls back to `Type 'help' for all commands.`, and a known
+    command resolves to its detail view.
+  - **registry** — dispatching an unknown name prints
+    `Unknown command: nosuch. Type 'help' for commands.` and returns `True`
+    instead of raising; `print_help` emits the header plus every command
+    sorted by name.
+  - The `git` tests swap only the module-local `subprocess` reference
+    (`monkeypatch.setattr(git_cmd, "subprocess", ...)`), so they need no real
+    `git`, no PATH shim and no network, and they exercise the module's own
+    branches rather than a copy of them.
+
 ## 2026-12-19 - test(commands): entities_cmd 24% -> 98%
 
 **Change**: continued the "high value candidates for next round" coverage
