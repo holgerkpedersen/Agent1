@@ -1,3 +1,38 @@
+## 2026-12-19 - test(shell_utils): 89% -> 100% via platform-faked branch suite
+
+**Change**: next candidate in the "high value candidates for next round"
+coverage programme. New `tests/test_shell_utils_edges.py` (17 tests) drives the
+branches the existing suites never reached — every one of them a fallback that
+only matters when something is unusual:
+
+- `_windows_shell_token` on the **no-psutil** path: PS session env evidence
+  deciding ``powershell`` vs ``cmd``, and the with-psutil path where the
+  ancestor walk wins and env vars are ignored.
+- `detect_shell` on POSIX: a recognised ``SHELL`` (``/bin/zsh``,
+  ``/usr/local/bin/fish``) becomes the token, and an unrecognised one
+  (``tcsh``) is passed through rather than forced to the bash default.
+- `run_shell_command`: all four raw aliases (``none``/``off``/``raw``/
+  ``default``) return ``[command]`` unwrapped — the documented escape hatch;
+  a POSIX shell token wraps as ``[shell, "-c", command]``; the cmd branch
+  honours ``COMSPEC`` and falls back to ``cmd.exe`` when it is unset.
+- `shell_command_hint`: the platform dispatch — ``ls``/``grep`` become
+  ``dir``/``findstr`` on win32, ``dir``/``findstr`` become ``ls``/``grep``
+  elsewhere.
+- `run_subprocess_captured`: the success path (code, stdout, stderr), the env
+  overlay merged ON TOP of ``os.environ``, the timeout message
+  (``Timed out after 1s``, code -1), the launch-failure path, and ``cwd``.
+
+The platform is faked through ``shell_utils.os`` / ``shell_utils.sys``, so the
+same branches are asserted on Windows and POSIX CI instead of skipping.
+
+**Tests**: `tests/test_shell_utils_edges.py` — 17 tests, ~10s standalone (54%),
+100% combined. Full run:
+`tests/test_shell_utils_edges.py tests/test_shell_utils_helpers.py
+tests/test_shell_communication.py tests/test_run_exit_code.py
+tests/test_subprocess_utils_characterization.py` -> 113 passed, 1 skipped,
+33.50s; `python -m coverage report -m` -> `agent_core\shell_utils.py 185 0
+100%`.
+
 ## 2026-12-19 - test(repl_escape): 78% -> 100% via a defensive-branch suite
 
 **Change**: continued the "high value candidates for next round" coverage
