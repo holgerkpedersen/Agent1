@@ -15,6 +15,8 @@ from agent_core.commands.implement_cmd import (
     _filter_duplicate_planned,
     _suggest_consumers,
     _ensure_package_inits,
+    _extract_file_context,
+    _extract_task_line,
 )
 
 
@@ -1046,3 +1048,79 @@ class TestProposeMode:
         assert "## REJECTED" in md
         # Still never touched the tree.
         assert target.read_text(encoding="utf-8") == "def foo():\n    return 1\n"
+
+
+class TestExtractFileContext:
+    """``_extract_file_context`` pulls the paragraphs naming a target file."""
+
+    def test_returns_empty_for_missing_inputs(self) -> None:
+        assert _extract_file_context("", "a.py") == ""
+        assert _extract_file_context("some text", "") == ""
+
+    def test_returns_empty_when_file_is_not_mentioned(self) -> None:
+        assert _extract_file_context("nothing about it here", "a.py") == ""
+
+    def test_matches_on_basename_not_full_path(self) -> None:
+        source = "The module mod.py holds the parser."
+        context = _extract_file_context(source, "pkg/mod.py")
+        assert context == source
+
+    def test_snippets_are_deduplicated(self) -> None:
+        # Two mentions inside one window collapse to a single snippet.
+        source = "mod.py " * 2 + "tail"
+        context = _extract_file_context(source, "mod.py", radius=200)
+        assert "..." not in context
+        assert context == source.strip()
+
+    def test_at_most_three_distinct_snippets_are_joined(self) -> None:
+        # Five DISTINCT windows around five mentions; only the first three
+        # survive the ``parts[:3]`` cap.
+        source = "\n\n".join(
+            f"{tag} mod.py {tag}" for tag in ("AAA", "BBB", "CCC", "DDD", "EEE")
+        )
+        context = _extract_file_context(source, "mod.py", radius=5)
+        assert context.count("mod.py") == 3
+        assert context.count("\n\n...\n\n") == 2
+
+    def test_identical_windows_collapse_to_one_snippet(self) -> None:
+        filler = "x" * 50
+        source = " ".join(f"{filler} mod.py {filler}" for _ in range(5))
+        context = _extract_file_context(source, "mod.py", radius=5)
+        assert context.count("mod.py") == 1
+        assert context == "xxxx mod.py xxxx"
+
+
+class TestExtractTaskLine:
+    """``_extract_task_line`` finds the task-plan line for one file."""
+
+    def test_prefers_the_full_path_over_the_basename(self) -> None:
+        plan = "\n".join(
+            [
+                "1. `agent.py` — root agent",
+                "2. `agent_core/agent.py` — package agent",
+            ]
+        )
+        assert _extract_task_line(plan, "agent_core/agent.py") == (
+            "2. `agent_core/agent.py` — package agent"
+        )
+
+    def test_falls_back_to_the_basename(self) -> None:
+        plan = "3. `mod.py` — the module"
+        assert _extract_task_line(plan, "pkg/mod.py") == "3. `mod.py` — the module"
+
+    def test_numbered_line_without_backticks_is_not_a_hit(self) -> None:
+        # The last-resort tier still requires the ``N. ` `` task-plan shape.
+        plan = "12. mod.py — no backticks here"
+        assert _extract_task_line(plan, "mod.py") == ""
+
+    def test_last_resort_tier_matches_a_backticked_path_containing_the_name(
+        self,
+    ) -> None:
+        # Lenient third tier: asked for ``agent.py`` it accepts the
+        # ``agent_core/agent.py`` line because that is the only line naming it.
+        plan = "1. `agent_core/agent.py` — package only"
+        assert _extract_task_line(plan, "agent.py") == plan
+
+    def test_returns_empty_when_the_plan_does_not_mention_the_file(self) -> None:
+        assert _extract_task_line("1. `other.py` — unrelated", "mod.py") == ""
+        assert _extract_task_line("", "mod.py") == ""

@@ -198,6 +198,42 @@ class TestPlanLifecycle:
         with pytest.raises(FileNotFoundError):
             lm.fail_plan()
 
+    def test_finish_plan_falls_back_to_proposed_file(self, tmp_path: Path):
+        """finish_plan falls back to plan_proposed.md when start was skipped."""
+        plan_dir = tmp_path / "docs"
+        plan_dir.mkdir()
+        (plan_dir / "plan_proposed.md").write_text("# Plan\n")
+
+        lm = PlanLifecycleManager(plan_dir, tmp_path)
+        result = lm.finish_plan()
+
+        assert result.name.startswith("plan_executed_")
+        assert result.exists()
+        assert not (plan_dir / "plan_proposed.md").exists()
+        entry = json.loads((plan_dir / ".plans.jsonl").read_text().strip())
+        assert entry["transition"] == "finish"
+        assert entry["status"] == "executed"
+
+    def test_finish_plan_raises_if_no_file(self, tmp_path: Path):
+        plan_dir = tmp_path / "docs"
+        plan_dir.mkdir()
+        lm = PlanLifecycleManager(plan_dir, tmp_path)
+        with pytest.raises(FileNotFoundError, match="No executing plan found"):
+            lm.finish_plan()
+
+    def test_fail_plan_falls_back_to_proposed_file(self, tmp_path: Path):
+        """fail_plan also falls back to plan_proposed.md (start skipped)."""
+        plan_dir = tmp_path / "docs"
+        plan_dir.mkdir()
+        (plan_dir / "plan_proposed.md").write_text("# Plan\n")
+
+        lm = PlanLifecycleManager(plan_dir, tmp_path)
+        result = lm.fail_plan()
+
+        assert result.name.startswith("plan_failed_")
+        assert result.exists()
+        assert not (plan_dir / "plan_proposed.md").exists()
+
     def test_append_log_creates_file(self, tmp_path: Path):
         log_file = tmp_path / "test.jsonl"
         entry = PlanLogEntry(
