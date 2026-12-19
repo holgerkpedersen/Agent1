@@ -1,3 +1,66 @@
+## 2026-12-19 - test(commands): demo_data_cmd 68% -> 99%, paste_image_cmd 68% -> 99%
+
+**Change**: next candidates from the coverage programme — two of the smallest,
+lowest-covered command modules, both sitting at 68% after the suite ran.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/demo_data_cmd.py` | 68% | **99%** | 71 | 1 (line 31) |
+| `agent_core/commands/paste_image_cmd.py` | 68% | **99%** | 80 | 1 (line 19) |
+
+Both remaining misses are the `from agent import Agent` import inside
+`if TYPE_CHECKING:` — never executed at runtime (same shape as the
+`habits_cmd.py` / `cleanup_cmd.py` misses documented above).
+
+- `tests/test_command_demo_data_edges.py` (new, 14 tests): the parser and the
+  loop arithmetic of `DemoDataCommand.execute`, driven through the real method
+  with a recording stub agent (no collector, server or sleep).
+  - `name` / `help_text` metadata, and every documented flag (`--activity`,
+    `--count`, `--latency-ms`, `--loop`, `--clear`) is advertised.
+  - `--activity analyze` feeds *only* that activity rather than the 5-name
+    default mix; `--activity` with no value prints
+    `--activity expects a name.` and feeds nothing.
+  - `--latency-ms 250` reaches `record_demo_activity` as `250.0`; `0` is
+    clamped to the 1 ms floor (never fed as 0); `abc` and a missing value both
+    print `--latency-ms expects milliseconds (number).` with no calls.
+  - `--count 0` still feeds one activity (floor is 1); a missing value prints
+    `--count expects a positive integer.`; `--count zero` is covered by the
+    older `test_demo_data.py`.
+  - `--loop 2 --count 2` feeds 4 activities and prints both per-round lines with
+    the running total (`+2 events fed (running total 6)` / `12`), sleeping
+    exactly once between rounds — `agent_core.commands.demo_data_cmd.asyncio`
+    is replaced by a fake that records the sleep, so no wall-clock delay.
+  - `--loop x` and an unknown argument (`--bogus`) both report and feed nothing.
+  - `--clear` resets the collector once and feeds nothing; the closing line
+    points at `http://localhost:8081` and the default run feeds 5 activities.
+- `tests/test_command_paste_image_edges.py` (new, 13 tests): the failure
+  branches of `encode_clipboard_image` / `PasteImageCommand.execute`, with
+  `PIL.ImageGrab` injected through `sys.modules` so nothing needs Pillow.
+  - `encode_clipboard_image` -> `None` (never an exception) when Pillow is
+    missing (`sys.modules['PIL'] = None`), when `grabclipboard()` raises, when
+    the clipboard is empty, when it holds copied **file paths** (a list, the
+    Windows case), and when `img.save()` raises. A working grab encodes to a
+    `data:image/png;base64,` URL whose payload decodes to the bytes written.
+  - A quoted path (`paste_image "img.png"`, as the REPL quotes it) is stripped
+    and resolves to the real file; `[debug] Path stripped` is printed.
+  - A missing file reports `Image file not found at absolute path: <path>`; an
+    unreadable one reports `Could not read image: file is locked` — neither
+    dispatches to `chat_nlp`.
+  - An empty clipboard explains both ways forward (`No image on the clipboard`
+    and the `paste_image [path]` form); `--prompt` with no value prints
+    `--prompt requires a quoted text argument`.
+  - Metadata: `name == "paste_image"` and both `--desc` and `--prompt` appear in
+    the help text.
+
+**Verification**: `python -m pytest tests/test_demo_data.py
+tests/test_command_demo_data_edges.py -q --no-header -p no:cacheprovider
+--cov=agent_core.commands --cov-report=term-missing` -> 21 passed, 8.25s;
+`agent_core\commands\demo_data_cmd.py 71 1 99% 31`.
+`python -m pytest tests/test_paste_image.py
+tests/test_command_paste_image_edges.py -q --no-header -p no:cacheprovider
+--cov=agent_core.commands --cov-report=term-missing` -> 26 passed, 8.18s;
+`agent_core\commands\paste_image_cmd.py 80 1 99% 19`.
+
 ## 2026-12-19 - test(commands): habits_cmd 61% -> 99% (+ correction of the plan_lifecycle claim below)
 
 **Change**: next candidate from the coverage programme.
