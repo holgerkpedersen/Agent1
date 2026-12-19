@@ -1,3 +1,40 @@
+## 2026-12-19 - test(commands): plan_lifecycle 0% -> 100%
+
+**Change**: next candidate from the coverage programme. This is the only module
+in `agent_core/commands/` with **no test reference anywhere** in `tests/`:
+a scan of every test file found zero occurrences of the name, and all 47 of its
+statements were unexecuted. It is also the code that physically moves a plan
+file through its lifecycle and writes the `.plans.jsonl` audit trail, so an
+untested regression there loses a plan file or corrupts the audit log.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/plan_lifecycle.py` | 0% | **100%** | 47 | 0 |
+
+- `tests/test_plan_lifecycle.py` (new, 17 tests):
+  - `start_plan` renames `plan_proposed.md` -> `plan_executing.md`, logs a
+    `start`/`executing` entry, and raises `FileNotFoundError` (writing no audit
+    entry) when there is no proposed plan.
+  - `finish_plan` and `fail_plan` rename to `<stem>_<YYYYmmdd_HHMMSS>.md` with
+    the `plan_executed_` / `plan_failed_` prefix — the timestamp shape is
+    asserted by regex so a format change is caught — and log
+    `finish`/`executed` and `error`/`failed` respectively.
+  - Both fall back to `plan_proposed.md` when a plan skipped the start phase,
+    and raise `FileNotFoundError` when nothing can be transitioned.
+  - The audit trail is real JSONL: a full lifetime appends one line per
+    transition, `append_log` never clobbers an existing line, exactly one line
+    is written per entry, `details` carries `File: <path>`, and the enum values
+    are flattened to plain strings (enum members are not JSON serializable).
+- Also measured this round and confirmed **nothing to do** — the low readings in
+  a command-level coverage run were artifacts of running too few test files:
+
+| Module | Artifact reading | Real coverage with its own tests |
+|---|---|---|
+| `write_cmd.py` | 20% | **98%** (`test_plan_dry_run.py`, `unit/test_self_heal_cmd.py`) |
+| `catalog.py` | 43% | **99%** (`test_command_groups.py`) |
+| `propose_cmd.py` | 67% | **94%** (`test_proposal_core_edges.py`) |
+| `clear_cmd.py` | 24% | **98%** (`test_clear_command.py`) |
+
 ## 2026-12-19 - test(commands): doctor_cmd 85% -> 98%, paste_cmd 82% -> 97%
 
 **Change**: continued the "high value candidates for next round" coverage
