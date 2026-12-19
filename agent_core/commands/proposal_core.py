@@ -172,10 +172,11 @@ def gate_file(
         if len(content) < 10:
             return "rejected", "empty response from LLM", effective
 
-    # Near-duplicate module gate (new modules only).
-    if not force_mode and not effective.endswith(".py"):
-        pass
-    elif not force_mode:
+    # Near-duplicate module gate (new modules only).  Every reachable
+    # ``effective`` name ends in ``.py`` (a non-``.py`` target is rejected
+    # above as an invalid target name), so this is a plain guard rather than
+    # an if/elif pair with a dead ``pass`` arm.
+    if not force_mode and effective.endswith(".py"):
         filepath = workspace / effective
         if not filepath.exists() and not _is_planned_test_file(effective):
             dup_reasons = _check_planned_duplicates([effective], ws, "")

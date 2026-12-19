@@ -19,6 +19,12 @@ dark:
 * ``build_bundle`` / ``emit_proposal`` — meta blocks (tests, security, dirty
   git status), rationale, the "no diff" marker, and the default output dir;
 * ``ProposeCommand`` — ``--propose`` forwarding (prepended once, never twice).
+
+Round two adds the *unreadable original* paths: a target that exists on disk
+but cannot be read (a directory carrying a ``.py`` name) must leave the
+rewrite guard, the patch renderer and the bundle renderer rendering a
+from-empty diff instead of raising, and ``run_proposal_tests`` must skip
+``.pyc`` files and survive a copy failure.
 """
 
 from __future__ import annotations
@@ -56,6 +62,25 @@ def test_gate_skips_when_autorepair_target_already_exists(tmp_path: Path) -> Non
     assert status == "skipped"
     assert "already exists" in reason
     assert eff == "foo.py"
+
+
+def test_gate_rejects_when_the_auto_repaired_name_is_still_dangerous(
+    tmp_path: Path,
+) -> None:
+    """The repaired name is re-checked; a still-invalid name is a rejection.
+
+    A bare name is repaired into the safe sub-package, but the repaired path
+    must pass the very same dangerous-name check again.  ``utils`` carries no
+    ``.py`` suffix, so the repaired ``agent1/utils`` is *still* an invalid
+    target name — the gate must refuse rather than emit a broken path.
+    """
+    status, reason, eff = pc.gate_file(
+        "utils", "def q():\n    return 1\n", str(tmp_path)
+    )
+
+    assert status == "rejected"
+    assert "invalid target name" in reason
+    assert eff == "utils"
 
 
 # --------------------------------------------------------------------------- #
@@ -187,6 +212,26 @@ def test_in_memory_apply_patch_reports_no_change() -> None:
 
     assert not ok
     assert msg == "patch produced no change"
+
+
+def test_in_memory_apply_patch_rejects_non_compiling_patcher_output(
+    monkeypatch,
+) -> None:
+    """Last-line-of-defence compile guard in ``in_memory_apply_patch``.
+
+    Both patchers run their own syntax gate, so a *successful* apply can never
+    return broken source.  The guard exists so propose mode can never emit a
+    syntactically invalid module even if a patcher regresses; pin it by
+    feeding one a patcher that reports success with broken text.
+    """
+    monkeypatch.setattr(
+        pc, "apply_patch", lambda patch, lines: (True, "def broken(:\n")
+    )
+
+    ok, msg = pc.in_memory_apply_patch("mod.py", "x = 1\n", "@@ -1,1 +1,1 @@\n")
+
+    assert not ok
+    assert "does not compile" in msg
 
 
 def test_in_memory_apply_patch_rejects_a_hunk_with_no_body() -> None:
@@ -430,3 +475,114 @@ def test_propose_command_does_not_duplicate_an_existing_flag(monkeypatch) -> Non
     )
 
     assert seen == [["--propose", "taskplan.md", "--out", "d"]]
+
+
+# --------------------------------------------------------------------------- #
+# Unreadable originals — a directory carrying a ".py" name
+# --------------------------------------------------------------------------- #
+def _make_unreadable_py_target(root: Path) -> Path:
+    """Create ``pkg/keep.py`` as a *directory* so ``read_text`` raises OSError."""
+    target = root / "pkg" / "keep.py"
+    target.mkdir(parents=True)
+    return target
+
+
+def test_gate_accepts_when_the_existing_target_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """An unreadable original must not crash the rewrite guard.
+
+    The guard reads the existing text to compare similarity; when the read
+    fails (here: a directory named ``keep.py``) it falls back to an empty
+    original, so the file looks like a brand-new module and is accepted.
+    """
+    _make_unreadable_py_target(tmp_path)
+
+    status, reason, eff = pc.gate_file(
+        "pkg/keep.py", "def q():\n    return 1\n", str(tmp_path)
+    )
+
+    assert status == "accepted", reason
+    assert eff == "pkg/keep.py"
+
+
+def test_build_patch_renders_a_full_add_for_an_unreadable_original(
+    tmp_path: Path,
+) -> None:
+    _make_unreadable_py_target(tmp_path)
+
+    patch = pc.build_patch({"pkg/keep.py": "def q():\n    return 1\n"}, str(tmp_path))
+
+    assert "--- a/pkg/keep.py" in patch
+    assert "+def q():" in patch
+
+
+def test_build_bundle_renders_a_diff_for_an_unreadable_original(
+    tmp_path: Path,
+) -> None:
+    _make_unreadable_py_target(tmp_path)
+
+    md = pc.build_bundle(
+        {"pkg/keep.py": "def q():\n    return 1\n"},
+        str(tmp_path),
+        {"pkg/keep.py": "accepted"},
+        {},
+    )
+
+    assert "+def q():" in md
+    assert "_(no diff — file unchanged)_" not in md
+
+
+# --------------------------------------------------------------------------- #
+# run_proposal_tests — skipped copies
+# --------------------------------------------------------------------------- #
+def test_run_proposal_tests_skips_pyc_files(tmp_path: Path) -> None:
+    """Compiled bytecode is excluded from the temp copy (never re-checked)."""
+    _write_tree(
+        tmp_path,
+        {
+            "conftest.py": "import sys\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).parent))\n",
+            "mod.py": "def value():\n    return 1\n",
+            "tests/test_mod.py": (
+                "from mod import value\n\n\ndef test_value():\n"
+                "    assert value() == 1\n"
+            ),
+        },
+    )
+    (tmp_path / "stale.pyc").write_bytes(b"not-real-bytecode")
+
+    passed, detail = pc.run_proposal_tests(str(tmp_path), {})
+
+    assert passed is True, detail
+
+
+def test_run_proposal_tests_survives_a_copy_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A single un-copyable file must be skipped, not abort validation."""
+    _write_tree(
+        tmp_path,
+        {
+            "conftest.py": "import sys\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).parent))\n",
+            "mod.py": "def value():\n    return 1\n",
+            "tests/test_mod.py": (
+                "from mod import value\n\n\ndef test_value():\n"
+                "    assert value() == 1\n"
+            ),
+            "blocked.txt": "cannot be copied\n",
+        },
+    )
+    real_copy = pc.shutil.copy2
+
+    def flaky_copy(src, dst, *args, **kwargs):
+        if str(src).endswith("blocked.txt"):
+            raise OSError("no permission")
+        return real_copy(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(pc.shutil, "copy2", flaky_copy)
+
+    passed, detail = pc.run_proposal_tests(str(tmp_path), {})
+
+    assert passed is True, detail

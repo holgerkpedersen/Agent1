@@ -1,3 +1,31 @@
+## 2026-12-19 - test(commands): proposal_core 95% -> 100%
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. `agent_core/commands/proposal_core.py` is now at **100%**
+statement coverage (241 statements, 0 misses — was 95% with 13 misses).
+
+- `tests/test_proposal_core_edges.py` (+150 lines, 34 tests in this file):
+  - **Unreadable originals** — a target that exists on disk but cannot be read
+    (a *directory* carrying a `.py` name) must not crash: `gate_file` falls
+    back to an empty original and accepts the module, `build_patch` renders a
+    full add, and `build_bundle` renders a diff instead of the
+    "_(no diff — file unchanged)_" placeholder.
+  - **`run_proposal_tests`** — `.pyc` files are excluded from the temp copy,
+    and a single un-copyable file is skipped rather than aborting validation
+    (`shutil.copy2` patched to raise `OSError` for one file).
+  - **Compile guard** — `in_memory_apply_patch` rejects non-compiling patcher
+    output. Both patchers run their own syntax gate, so a successful apply can
+    never return broken source; the guard is pinned by feeding it a patcher
+    that reports success with broken text.
+  - **Repaired-name re-check** — a bare name is auto-repaired into the safe
+    sub-package, and the repaired path is re-validated: `utils` (no `.py`
+    suffix) stays an invalid target name after repair, so the gate rejects it.
+- `agent_core/commands/proposal_core.py`: replaced the
+  `if not force_mode and not effective.endswith(".py"): pass / elif ...`
+  pair with a single guard. Every reachable `effective` name ends in `.py`
+  (a non-`.py` target is rejected earlier as `invalid target name`), so the
+  `pass` arm was dead code.
+
 ## 2026-12-19 - test(commands): reasoning_strip 72% -> 93%
 
 **Change**: continued the "high value candidates for next round" coverage
