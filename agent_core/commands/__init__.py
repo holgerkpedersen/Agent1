@@ -18,8 +18,7 @@ This module is the API reference for the command surface:
   analysis over ``.py`` files with deterministic mechanical fixes, an
   LLM patch loop per finding, and an optional ``--apply`` write phase.
 - ``chat_nlp`` (``agent.py``) — the natural-language tool loop
-  (:class:`~agent_core.llm.tool_loop.ToolLoopRunner` + ``NLPParser``);
-  see :mod:`agent_core.nlp_parser` for the intent contract.
+  (:class:`~agent_core.llm.tool_loop.ToolLoopRunner`).
 """
 
 from .base import Command
