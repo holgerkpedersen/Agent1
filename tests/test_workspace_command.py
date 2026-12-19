@@ -305,3 +305,209 @@ def test_switching_to_an_aliased_root_labels_it(
     out = capsys.readouterr().out
     assert "alias: shop" in out
 
+
+# ── the alias name/summary pair the registry reads ──────────────────────────
+
+
+def test_command_advertises_its_name_and_homework() -> None:
+    cmd = WorkspaceCommand()
+    assert cmd.name == "workspace"
+    assert "workspace grant <path>" in cmd.help_text
+    assert "workspace alias rm <name>" in cmd.help_text
+
+
+# ── degraded environments (no agent, broken helpers) ────────────────────────
+
+
+def test_current_root_is_empty_without_an_agent() -> None:
+    """An absent agent degrades to an unmarked listing instead of raising."""
+    from agent_core.commands.workspace_cmd import _current_root
+
+    assert _current_root(None) == ""
+
+
+def test_current_root_survives_a_broken_effective_dir(monkeypatch) -> None:
+    from agent_core.commands.workspace_cmd import _current_root
+    from agent_core.handlers import nlp_tools
+
+    def _boom(_agent):
+        raise RuntimeError("workspace resolution is broken")
+
+    monkeypatch.setattr(nlp_tools, "_effective_ws_dir", _boom)
+    assert _current_root(object()) == ""
+
+
+def test_rebuild_prompt_tolerates_a_failing_refresh() -> None:
+    """A rebuild that raises must not turn a saved alias into a crash."""
+    from agent_core.commands.workspace_cmd import _rebuild_prompt
+
+    class _Broken:
+        def _refresh_system_message(self):
+            raise RuntimeError("prompt rebuild failed")
+
+    _rebuild_prompt(_Broken())  # must not raise
+
+
+def test_rebuild_prompt_is_a_no_op_without_the_hook() -> None:
+    from agent_core.commands.workspace_cmd import _rebuild_prompt
+
+    _rebuild_prompt(object())  # no _refresh_system_message -> returns
+
+
+def test_show_prints_the_git_branch_when_present(agent, tmp_path, capsys) -> None:
+    """A real git tree is labelled; the root itself is still reported."""
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "HEAD").write_text(
+        "ref: refs/heads/feature-x\n", encoding="utf-8"
+    )
+    _run(WorkspaceCommand(), [str(repo)], agent)
+    out = capsys.readouterr().out
+    assert "git branch: feature-x" in out
+
+
+# ── grant subcommands with no session state directory ──────────────────────
+
+
+@pytest.fixture()
+def no_state_dir(monkeypatch):
+    """Simulate a session whose state directory cannot be resolved."""
+    from agent_core import workspace_grant as wg
+
+    monkeypatch.setattr(wg, "grant_file_for", lambda _agent: "")
+    return wg
+
+
+def test_grant_without_session_state_dir_refuses(no_state_dir, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["grant", "."], None) is False
+    assert "no session state directory" in capsys.readouterr().out
+
+
+def test_grants_without_session_state_dir_reports_it(
+    no_state_dir, capsys
+) -> None:
+    assert _run(WorkspaceCommand(), ["grants"], None) is True
+    assert "no session state directory" in capsys.readouterr().out
+
+
+def test_revoke_without_session_state_dir_refuses(no_state_dir, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["revoke", "."], None) is False
+    assert "no session state directory" in capsys.readouterr().out
+
+
+def test_revoke_requires_a_target(capsys) -> None:
+    assert _run(WorkspaceCommand(), ["revoke"], None) is True
+    assert "usage: workspace revoke <path>" in capsys.readouterr().out
+
+
+def test_revoke_unknown_grant_names_it(agent, grant_file_ws, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["revoke", "/nowhere/at/all"], agent) is True
+    assert "no grant for /nowhere/at/all" in capsys.readouterr().out
+
+
+@pytest.fixture()
+def grant_file_ws(agent):
+    """An active session state dir, so the grant file resolves."""
+    from agent_core.session import context as session_context
+    from agent_core.session.models import SessionPaths
+    from pathlib import Path
+
+    state_dir = Path(agent.workspace + "_state")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    previous = session_context._ACTIVE_PATHS
+    session_context._ACTIVE_PATHS = SessionPaths(
+        session_id="test",
+        state_dir=state_dir,
+        chat_history_path=str(state_dir / "chat_history.json"),
+        agent_memory_path=str(state_dir / "agent_memory.json"),
+        turn_log_path=str(state_dir / "turn_log.jsonl"),
+    )
+    try:
+        yield state_dir
+    finally:
+        session_context._ACTIVE_PATHS = previous
+
+
+# ── alias removal that cannot be saved ─────────────────────────────────────
+
+
+def test_alias_rm_reports_an_unwritable_store(alias_file, monkeypatch, capsys) -> None:
+    """A store that refuses the write is named, not swallowed."""
+    from agent_core import workspace_identity as wi
+
+    def _broken(_name):
+        raise wi.WorkspaceIdentityError("Cannot write workspaces.json")
+
+    monkeypatch.setattr(wi, "unregister_alias", _broken)
+    assert _run(WorkspaceCommand(), ["alias", "rm", "shop"], None) is False
+    assert "Cannot write workspaces.json" in capsys.readouterr().out
+
+
+# ── grant / grants / revoke happy paths ───────────────────────────────────
+
+
+def test_grant_requires_a_target(capsys) -> None:
+    assert _run(WorkspaceCommand(), ["grant"], None) is True
+    assert "usage: workspace grant <path>" in capsys.readouterr().out
+
+
+def test_grant_persists_the_root_for_the_session(
+    agent, grant_file_ws, target, capsys
+) -> None:
+    from agent_core.workspace_grant import load_grants
+
+    assert _run(WorkspaceCommand(), ["grant", str(target)], agent) is True
+    out = capsys.readouterr().out
+    assert "granted for this session" in out
+    grant_file = str(grant_file_ws / "workspace_grants.json")
+    assert [g["path"] for g in load_grants(grant_file)] == [str(target)]
+
+
+def test_grant_is_idempotent_for_the_same_root(
+    agent, grant_file_ws, target
+) -> None:
+    from agent_core.workspace_grant import load_grants
+
+    _run(WorkspaceCommand(), ["grant", str(target)], agent)
+    _run(WorkspaceCommand(), ["grant", str(target)], agent)
+    grant_file = str(grant_file_ws / "workspace_grants.json")
+    assert len(load_grants(grant_file)) == 1
+
+
+def test_grant_reports_a_missing_directory(
+    agent, grant_file_ws, tmp_path, capsys
+) -> None:
+    missing = str(tmp_path / "nope")
+    assert _run(WorkspaceCommand(), ["grant", missing], agent) is False
+    out = capsys.readouterr().out
+    assert "not a directory" in out
+    assert "workspace access unchanged" in out
+
+
+def test_grants_lists_nothing_when_empty(agent, grant_file_ws, capsys) -> None:
+    assert _run(WorkspaceCommand(), ["grants"], agent) is True
+    out = capsys.readouterr().out
+    assert "No workspace grants for this session." in out
+
+
+def test_grants_lists_a_granted_root(agent, grant_file_ws, target, capsys) -> None:
+    _run(WorkspaceCommand(), ["grant", str(target)], agent)
+    capsys.readouterr()
+    assert _run(WorkspaceCommand(), ["grants"], agent) is True
+    out = capsys.readouterr().out
+    assert "Workspace access granted for this session:" in out
+    assert str(target) in out
+
+
+def test_revoke_reports_the_removed_grant(
+    agent, grant_file_ws, target, capsys
+) -> None:
+    from agent_core.workspace_grant import load_grants
+
+    _run(WorkspaceCommand(), ["grant", str(target)], agent)
+    capsys.readouterr()
+    assert _run(WorkspaceCommand(), ["revoke", str(target)], agent) is True
+    assert "revoked" in capsys.readouterr().out
+    grant_file = str(grant_file_ws / "workspace_grants.json")
+    assert load_grants(grant_file) == []
+

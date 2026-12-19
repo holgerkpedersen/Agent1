@@ -356,3 +356,247 @@ def test_jev_label_unknown_id(tmp_path, capsys):
 def test_jev_label_requires_an_outcome(tmp_path, capsys):
     assert _run(["label", "some-id"], _agent(str(tmp_path))) is True
     assert "Usage: jev label" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+#  jev flags: --state / --rubric / validation errors
+# ---------------------------------------------------------------------------
+
+
+def _patch_recording_engine(monkeypatch, seen):
+    import agent_core.jev_engine as jev
+
+    class RecordingEngine:
+        model_name = "google/gemma-4-e4b"
+        mechanism = "auto"
+        samples = 1
+
+        async def decide(self, question, state=""):
+            seen["question"] = question
+            seen["state"] = state
+            from agent_core.jev_engine import JevResult
+
+            return JevResult(
+                kind=question.kind,
+                model="m",
+                mechanism="auto",
+                decision="TRUE",
+                confidence=1.0,
+            )
+
+    monkeypatch.setattr(jev, "build_jev_engine", lambda **kw: RecordingEngine())
+
+
+def test_jev_help_text_names_the_forms():
+    from agent_core.commands.jev_cmd import JevCommand
+
+    text = JevCommand().help_text
+    assert "jev yesno" in text
+    assert "jev stats" in text
+    assert "jev label" in text
+
+
+def test_jev_inline_state_reaches_the_engine(monkeypatch, capsys):
+    seen = {}
+    _patch_recording_engine(monkeypatch, seen)
+    assert _run(["yesno", '"q"', "--state", '"the build is green"']) is True
+    assert seen["state"] == "the build is green"
+    capsys.readouterr()
+
+
+def test_jev_rubric_reaches_the_question(monkeypatch, capsys):
+    seen = {}
+    _patch_recording_engine(monkeypatch, seen)
+    assert _run(["score", '"rate readability"', "--rubric", '"clarity"']) is True
+    assert seen["question"].rubric == "clarity"
+    capsys.readouterr()
+
+
+def test_jev_rejects_bad_samples(monkeypatch, capsys):
+    _patch_engine(monkeypatch, ["yes"])
+    assert _run(["yesno", '"q"', "--samples", "many"]) is True
+    assert "--samples expects a number" in capsys.readouterr().out
+
+
+def test_jev_rejects_non_numeric_threshold(monkeypatch, capsys):
+    _patch_engine(monkeypatch, ["yes"])
+    assert _run(["yesno", '"q"', "--threshold", "high"]) is True
+    assert "--threshold expects a number" in capsys.readouterr().out
+
+
+def test_jev_rejects_unknown_mechanism(monkeypatch, capsys):
+    _patch_engine(monkeypatch, ["yes"])
+    assert _run(["yesno", '"q"', "--mechanism", "magic"]) is True
+    assert "--mechanism must be one of" in capsys.readouterr().out
+
+
+def test_jev_requires_a_question(monkeypatch, capsys):
+    _patch_engine(monkeypatch, ["yes"])
+    assert _run(["yesno"]) is True
+    assert "jev needs a question" in capsys.readouterr().out
+
+
+def test_jev_reports_invalid_question(monkeypatch, capsys):
+    import agent_core.jev_engine as jev
+
+    def boom(**kwargs):
+        raise ValueError("bad question")
+
+    monkeypatch.setattr(jev, "JevQuestion", boom)
+    assert _run(["yesno", '"q"']) is True
+    assert "bad question" in capsys.readouterr().out
+
+
+def test_jev_unreadable_state_file_errors(monkeypatch, tmp_path, capsys):
+    """A non-missing OSError (here: a directory) is reported, not raised."""
+    _patch_engine(monkeypatch, ["yes"])
+    (tmp_path / "adir").mkdir()
+    assert (
+        _run(["yesno", '"q"', "--file", "adir"], _agent(str(tmp_path))) is True
+    )
+    assert "could not read state file" in capsys.readouterr().out
+
+
+def test_jev_decision_failure_is_reported(monkeypatch, capsys):
+    import agent_core.jev_engine as jev
+
+    class BoomEngine:
+        model_name = "m"
+        mechanism = "auto"
+        samples = 1
+
+        async def decide(self, question, state=""):
+            raise RuntimeError("model offline")
+
+    monkeypatch.setattr(jev, "build_jev_engine", lambda **kw: BoomEngine())
+    assert _run(["yesno", '"q"']) is True
+    assert "jev decision failed" in capsys.readouterr().out
+
+
+def _seed_labeled_ledger(workspace, n=10):
+    """Seed ``n`` labeled yesno decisions (half correct, half incorrect)."""
+    from agent_core.jev_engine import JevQuestion, JevResult
+    from harnessfix.jev_telemetry import record_decision, record_outcome
+
+    question = JevQuestion(kind="yesno", text="is the sky blue?")
+    for i in range(n):
+        p_yes = 0.9 if i % 2 == 0 else 0.2
+        result = JevResult(
+            kind="yesno",
+            model="qwen2.5-coder-1.5b-instruct",
+            mechanism="vote",
+            probabilities={"yes": p_yes, "no": 1.0 - p_yes},
+            decision="TRUE" if p_yes >= 0.7 else "FALSE",
+            confidence=max(p_yes, 1.0 - p_yes),
+            threshold=0.7,
+            n=5,
+        )
+        decision_id = record_decision(
+            result, question, workspace=str(workspace), source="repl"
+        )
+        record_outcome(
+            decision_id,
+            "correct" if p_yes >= 0.7 else "incorrect",
+            workspace=str(workspace),
+        )
+
+
+def test_jev_uses_calibrated_threshold_when_enough_labels(
+    tmp_path, monkeypatch, capsys
+):
+    """>= 10 labeled decisions: the calibrated threshold replaces the 0.7 default."""
+    monkeypatch.delenv("AGENT_NO_JEV_LOG", raising=False)  # seed the ledger
+    _seed_labeled_ledger(tmp_path)
+    captured = {}
+    _patch_engine(monkeypatch, ["yes"], captured=captured)
+    assert _run(["yesno", '"q"'], _agent(str(tmp_path))) is True
+    assert captured["threshold"] == 0.5
+    capsys.readouterr()
+
+
+def test_jev_explicit_threshold_beats_calibration(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("AGENT_NO_JEV_LOG", raising=False)  # seed the ledger
+    _seed_labeled_ledger(tmp_path)
+    captured = {}
+    _patch_engine(monkeypatch, ["yes"], captured=captured)
+    assert (
+        _run(["yesno", '"q"', "--threshold", "0.8"], _agent(str(tmp_path))) is True
+    )
+    assert captured["threshold"] == 0.8
+    capsys.readouterr()
+
+
+def test_jev_stats_last_limits_the_window(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("AGENT_NO_JEV_LOG", raising=False)  # seed the ledger
+    _seed_ledger(tmp_path)
+    assert _run(["stats", "--last", "2", "--json"], _agent(str(tmp_path))) is True
+    out = capsys.readouterr().out
+    payload = json.loads(out[out.index("{") :])
+    assert payload["total"] == 2
+
+
+def test_jev_stats_rejects_bad_last(tmp_path, capsys):
+    assert _run(["stats", "--last", "abc"], _agent(str(tmp_path))) is True
+    assert "--last expects a number" in capsys.readouterr().out
+
+
+def test_jev_stats_ignores_unknown_tokens(tmp_path, capsys):
+    assert _run(["stats", "junk"], _agent(str(tmp_path))) is True
+    assert "decisions=0" in capsys.readouterr().out
+
+
+def test_jev_label_records_note(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("AGENT_NO_JEV_LOG", raising=False)  # seed the ledger
+    _seed_ledger(tmp_path)
+    from harnessfix.jev_telemetry import load_decisions
+
+    decision_id = load_decisions(workspace=str(tmp_path))[0]["id"]
+    assert (
+        _run(
+            ["label", decision_id, "correct", "--note", '"looks right"'],
+            _agent(str(tmp_path)),
+        )
+        is True
+    )
+    capsys.readouterr()
+    assert load_decisions(workspace=str(tmp_path))[0]["outcome_note"] == "looks right"
+
+
+def test_jev_label_rejects_unknown_outcome(tmp_path, capsys):
+    assert (
+        _run(["label", "some-id", "maybe"], _agent(str(tmp_path))) is True
+    )
+    assert "outcome must be one of" in capsys.readouterr().out
+
+
+def test_jev_label_ignores_extra_tokens(tmp_path, monkeypatch, capsys):
+    """Unknown trailing tokens in the label command are skipped, not fatal."""
+    monkeypatch.delenv("AGENT_NO_JEV_LOG", raising=False)  # seed the ledger
+    _seed_ledger(tmp_path)
+    from harnessfix.jev_telemetry import load_decisions
+
+    decision_id = load_decisions(workspace=str(tmp_path))[0]["id"]
+    assert (
+        _run(
+            ["label", decision_id, "correct", "junk", "--note"],
+            _agent(str(tmp_path)),
+        )
+        is True
+    )
+    assert load_decisions(workspace=str(tmp_path))[0]["outcome"] == "correct"
+    capsys.readouterr()
+
+
+def test_jev_calibration_failure_falls_back_to_default(monkeypatch, capsys):
+    """A broken calibration read must not break the command: default 0.7 wins."""
+    import harnessfix.jev_telemetry as telemetry
+
+    def boom(**kwargs):
+        raise RuntimeError("ledger unreadable")
+
+    monkeypatch.setattr(telemetry, "load_suggested_threshold", boom)
+    captured = {}
+    _patch_engine(monkeypatch, ["yes"], captured=captured)
+    assert _run(["yesno", '"q"']) is True
+    assert captured["threshold"] == 0.7
+    assert "P(yes)" in capsys.readouterr().out

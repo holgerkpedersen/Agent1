@@ -149,7 +149,101 @@ class TestExposeToggle:
         assert "no server named" in out
 
 
+class TestUsageAndErrorPaths:
+    """Every usage/error branch prints its guidance and keeps the REPL alive.
+
+    Each branch is a place the human gets no help when they mistype a
+    subcommand or flag, so the message must name the exact usage line.
+    """
+
+    def test_unknown_subcommand_names_it(self, cmd: MCPCommand) -> None:
+        out = run(cmd, "bogus")
+        assert "Unknown mcp subcommand 'bogus'" in out
+
+    def test_status_with_no_servers_suggests_add(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr = McpManager(config_path=tmp_path / "empty_mcp.json")
+        monkeypatch.setattr("agent_core.commands.mcp_cmd.get_manager", lambda: mgr)
+        out = run(MCPCommand())
+        assert "No MCP servers configured" in out
+
+    def test_add_with_too_few_args_shows_usage(self, cmd: MCPCommand) -> None:
+        out = run(cmd, "add", "onlyname")
+        assert "usage: mcp add" in out
+        assert "onlyname" not in cmd._manager.configured()
+
+    def test_add_http_reads_env_and_header_flags(self, cmd: MCPCommand) -> None:
+        run(
+            cmd,
+            "add",
+            "remote2",
+            "http",
+            "https://e.example/mcp",
+            "--env",
+            "API_KEY=plainvalue",
+            "--header",
+            "X-Trace=t1",
+        )
+        cfg = cmd._manager.configured()["remote2"]
+        assert cfg.env["API_KEY"] == "plainvalue"
+        assert cfg.headers["X-Trace"] == "t1"
+
+    def test_add_http_rejects_two_urls(self, cmd: MCPCommand) -> None:
+        out = run(cmd, "add", "r2", "http", "https://a.example", "https://b.example")
+        assert "usage: mcp add <name> http <url> [flags]" in out
+
+    def test_remove_without_a_name_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp remove <name>" in run(cmd, "remove")
+
+    def test_remove_unknown_server_reports_it(self, cmd: MCPCommand) -> None:
+        assert "no server named 'ghost'" in run(cmd, "remove", "ghost")
+
+    def test_connect_without_target_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp connect" in run(cmd, "connect")
+
+    def test_connect_reports_a_failed_spawn(self, cmd: MCPCommand) -> None:
+        run(cmd, "add", "bad", "stdio", "definitely-not-a-real-binary-xyz")
+        out = run(cmd, "connect", "bad")
+        assert "bad: FAILED" in out
+
+    def test_disconnect_without_target_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp disconnect" in run(cmd, "disconnect")
+
+    def test_disconnect_rejects_two_names(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp disconnect" in run(cmd, "disconnect", "a", "b")
+
+    def test_tools_reports_a_disconnected_server(self, cmd: MCPCommand) -> None:
+        out = run(cmd, "tools", "fake")
+        assert "not connected" in out
+
+    def test_call_without_tool_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp call" in run(cmd, "call", "fake")
+
+    def test_call_rejects_a_non_object_json(self, cmd: MCPCommand) -> None:
+        out = run(cmd, "call", "fake", "echo", "[1, 2]")
+        assert "arguments JSON must be an object" in out
+
+    def test_resources_without_server_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp resources" in run(cmd, "resources")
+
+    def test_read_without_uri_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp read" in run(cmd, "read", "fake")
+
+    def test_expose_without_name_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp expose" in run(cmd, "expose")
+
+    def test_expose_help_flag_shows_usage(self, cmd: MCPCommand) -> None:
+        assert "usage: mcp expose" in run(cmd, "expose", "-h")
+
+
 class TestRegistryIntegration:
+    def test_command_advertises_its_name_and_subcommands(
+        self, cmd: MCPCommand
+    ) -> None:
+        assert cmd.name == "mcp"
+        assert "|expose]" in cmd.help_text
+
     def test_command_registered_in_agent_registry(self) -> None:
         import agent
 
