@@ -1,3 +1,50 @@
+## 2026-12-19 - test(repl_escape): 78% -> 100% via a defensive-branch suite
+
+**Change**: continued the "high value candidates for next round" coverage
+programme. New `tests/test_repl_escape_edges.py` (37 tests) covers the
+*degraded* branches of `agent_core/repl_escape.py` that the existing
+`tests/test_repl_escape.py` (happy paths: Escape detected, type-ahead kept,
+turn cancelled) never reached:
+
+- `_NullKeys` — the documented "nothing is ever an Escape" fallback.
+- `_WinConsoleRecords` — `count`/`peek`/`drain`/`restore`/`is_escape`, bound
+  from the real class onto a ctypes-free host, covering the zero/negative
+  limit returns, the failed-syscall returns, an empty restore batch, and the
+  non-key-event record (a mouse event is not an Escape press).
+- `WindowsKeys` — no console handle behind stdin (cached `_console_failed`),
+  a `None` stream, an `isatty` that raises, and a console that dies mid-turn
+  (`count` raising, `peek` raising).
+- `PosixKeys` — a `None` stream, an `isatty` that raises, nothing readable,
+  a stream whose `read` raises, EOF, an ordinary typed character buffered
+  into type-ahead, the grace-probe failing after a lone ESC (still a stop),
+  and the module-level `select` fallback used when no `select_fn` is injected.
+- `default_key_source` — a platform constructor that raises on both branches
+  falls back to `_NullKeys`.
+- `take_typed_ahead` — a source whose `take_typed_ahead` raises yields `""`.
+- `EscapeMonitor` — a source whose `read` raises is treated as "no keypress",
+  a non-escape key does not reschedule once a stop is pending, a raising
+  `on_stop` callback is swallowed, `available()` raising means "cannot watch"
+  (the turn just runs), and a `say` that raises cannot crash a stopped turn.
+- `_default_stop` — sets the shared `base.request_stop()` flag, and swallows
+  a broken `agent_core.commands.base` import.
+
+Every branch here is a "stay alive" branch: the REPL must degrade to "no
+Escape detection" rather than crash the interactive loop.
+
+**Tests**: `tests/test_repl_escape_edges.py` — 37 tests, ~11s. Combined with
+the existing `tests/test_repl_escape.py` and `tests/test_repl_windows_console.py`
+the module reads **253 stmts, 0 misses, 100%**. Two fakes were corrected while
+writing: `_Record` needed a metaclass to support the real
+`(self._record_type * limit)()` allocation shape, and the `available()`
+test needed an explicit `keys._stream = None` because the constructor defaults
+`None` to `sys.stdin`.
+
+**Verification**: `python -m coverage run --source=agent_core.repl_escape -m
+pytest tests/test_repl_escape.py tests/test_repl_escape_edges.py
+tests/test_repl_windows_console.py -q --no-cov -p no:cacheprovider` -> 61
+passed, 11.15s; `python -m coverage report -m` -> `agent_core\repl_escape.py
+253 0 100%`.
+
 ## 2026-12-19 - test(commands): reconstruct_cmd 0% -> 95%, 4 replay bugs fixed
 
 **Change**: continued the "high value candidates for next round" coverage
