@@ -298,7 +298,9 @@ class TestMultillmSynthesize:
             return "MERGED: it depends."
 
         agent_obj.llm.chat = fake_chat
-        MultiLlmCommand()._synthesize(run, agent_obj, "the question?", True)
+        asyncio.run(
+            MultiLlmCommand()._synthesize(run, agent_obj, "the question?", True)
+        )
         out = capsys.readouterr().out
         assert "SYNTHESIZED ANSWER" in out
         assert "MERGED: it depends." in out
@@ -316,11 +318,13 @@ class TestMultillmSynthesize:
             raise AssertionError("LLM must not be called")
 
         agent_obj.llm.chat = fail_chat
-        MultiLlmCommand()._synthesize(
-            _run_with_results("only one"),
-            agent_obj,
-            "q",
-            True,
+        asyncio.run(
+            MultiLlmCommand()._synthesize(
+                _run_with_results("only one"),
+                agent_obj,
+                "q",
+                True,
+            )
         )
         assert "needs at least two usable answers" in capsys.readouterr().out
 
@@ -329,11 +333,13 @@ class TestMultillmSynthesize:
             return "[Error: model down]"
 
         agent_obj.llm.chat = error_chat
-        MultiLlmCommand()._synthesize(
-            _run_with_results("A text here!", "B text here!"),
-            agent_obj,
-            "q",
-            True,
+        asyncio.run(
+            MultiLlmCommand()._synthesize(
+                _run_with_results("A text here!", "B text here!"),
+                agent_obj,
+                "q",
+                True,
+            )
         )
         out = capsys.readouterr().out
         assert "SYNTHESIZED ANSWER" not in out

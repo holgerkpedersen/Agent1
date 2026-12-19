@@ -335,10 +335,10 @@ class MultiLlmCommand(Command):
         print(summarize(run))
 
         if synthesize:
-            self._synthesize(run, agent, question, disable_thinking)
+            await self._synthesize(run, agent, question, disable_thinking)
         return True
 
-    def _synthesize(
+    async def _synthesize(
         self,
         run: Any,
         agent: "Agent",
@@ -349,6 +349,11 @@ class MultiLlmCommand(Command):
 
         One extra LLM call; failures degrade to a printed notice — the
         side-by-side answers above are already on screen.
+
+        Async because ``execute`` awaits it inside the live event loop: a
+        nested ``asyncio.run`` there raises "cannot be called from a running
+        event loop" and every ``--synthesize`` run silently printed the
+        failure notice instead of the merge.
         """
         usable = [r for r in run.ok_results if r.text.strip()]
         if len(usable) < 2:
@@ -373,13 +378,10 @@ class MultiLlmCommand(Command):
         ]
         try:
             print(cyan("\n  [synthesize] merging answers..."))
-            import asyncio
 
-            merged_text = asyncio.run(
-                agent.llm.chat(
-                    messages,
-                    disable_thinking=disable_thinking,
-                )
+            merged_text = await agent.llm.chat(
+                messages,
+                disable_thinking=disable_thinking,
             )
         except Exception as exc:
             print(yellow(f"  [synthesize] failed: {exc}"))

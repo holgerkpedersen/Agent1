@@ -1,3 +1,48 @@
+## 2026-12-19 - fix+test(commands): multillm_cmd --synthesize 54% -> 99%
+
+**Change**: `agent_core/commands/multillm_cmd.py` — `_synthesize` is now a
+coroutine that awaits `agent.llm.chat(...)` instead of calling
+`asyncio.run(...)` inside the already-async `execute`. Coverage of the module
+went from 54% to 99%, and the `--synthesize` failure path is gone.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/multillm_cmd.py` | 54% | **99%** | 209 | 1 (line 57) |
+
+The single remaining miss is the `if TYPE_CHECKING:` import — never executed at
+runtime. Before-figure is `tests/test_quickwins_2026_08_25.py` alone;
+after-figure adds `tests/test_multillm_cmd_branches.py`.
+
+**Reason**: `execute` is `async`, and `_synthesize` wrapped the merge call in
+`asyncio.run(...)`. The nested call raises `RuntimeError: asyncio.run() cannot
+be called from a running event loop`, so `multillm --synthesize` always printed
+the failure line and never produced a merged answer in the live REPL. Awaiting
+the LLM directly fixes the feature and removes the duplicated event loop.
+
+- `tests/test_multillm_cmd_branches.py` (new): model-alias expansion, the
+  parallel fan-out (including `--models`, a failing model, and non-zero exits),
+  the `--synthesize` paths (skip below two usable answers, model-error string
+  reported rather than printed as an answer, success banner plus merged text,
+  and a swallowed LLM exception), and a regression test that runs
+  `execute(... --synthesize)` from inside a live event loop and asserts the
+  merged answer appears with no "running event loop" error.
+- `tests/test_quickwins_2026_08_25.py` — the three pre-existing `_synthesize`
+  calls now `asyncio.run` the coroutine.
+- `tests/test_chat_dashboard.py` — `test_repl_publishes_its_agent_for_the_dashboard`
+  now restores `agent._shared_agent`. The old test left the attribute on the
+  `agent` module, which made
+  `test_agent_module_surface.py::test_live_namespace_has_no_unexpected_names`
+  fail when the files ran in the same session (global-state test pollution,
+  independent of the multillm fix).
+
+**Files**: agent_core/commands/multillm_cmd.py,
+tests/test_multillm_cmd_branches.py, tests/test_quickwins_2026_08_25.py,
+tests/test_chat_dashboard.py, CHANGES.md. Verified:
+`tests/test_multillm_cmd_branches.py tests/test_quickwins_2026_08_25.py` ->
+56 passed; `tests/test_parallel_llm.py` -> 43 passed;
+`tests/test_parallel_engines.py tests/test_lemonade_provider.py
+tests/test_chat_dashboard.py tests/test_agent_module_surface.py` -> 96 passed.
+
 ## 2026-12-19 - test(commands): analyze_cmd 38% -> 99%
 
 **Change**: next candidate from the coverage programme. `analyze` had only its

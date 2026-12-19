@@ -625,10 +625,21 @@ def test_repl_publishes_its_agent_for_the_dashboard() -> None:
     from agent_core.cli.interactive import publish_shared_agent
 
     marker = object()
-    with pytest.MonkeyPatch.context() as mp:
-        mp.delattr(agent_module, "_shared_agent", raising=False)
-        publish_shared_agent(marker)
-        assert agent_module._shared_agent is marker
+    # Restore the module global on the way out: publish_shared_agent writes
+    # ``agent._shared_agent`` directly, so a leaky test would break
+    # test_agent_module_surface's frozen-namespace check when run after this.
+    had_before = getattr(agent_module, "_shared_agent", None)
+    had_attr = hasattr(agent_module, "_shared_agent")
+    try:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.delattr(agent_module, "_shared_agent", raising=False)
+            publish_shared_agent(marker)
+            assert agent_module._shared_agent is marker
+    finally:
+        if had_attr:
+            agent_module._shared_agent = had_before  # type: ignore[assignment]
+        else:
+            delattr(agent_module, "_shared_agent")
 
 
 def test_dashboard_wires_the_tool_capable_runner() -> None:
