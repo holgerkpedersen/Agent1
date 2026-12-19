@@ -305,6 +305,51 @@ def test_model_catalog_handles_no_agent() -> None:
     assert payload["current"] == ""
 
 
+def test_model_catalog_rechecks_the_cache_inside_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A racing thread may fill the cache between the fast path and the lock.
+
+    The unlock→lock window is the only place the second check can hit, so the
+    cache is made to miss once and then hit, with collection stubbed out to
+    prove the cached payload is served instead of a second fetch.
+    """
+
+    class _RacyCache(dict):
+        """Misses the first ``get`` (the unlocked fast path), hits the second."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.get_calls = 0
+
+        def get(self, key, default=None):  # type: ignore[override]
+            self.get_calls += 1
+            if self.get_calls == 1:
+                return None
+            return super().get(key, default)
+
+    cached_payload = {"current": "qwen-7b", "active_provider": "lmstudio",
+                      "groups": [], "count": 0}
+
+    def fail_collect(agent, command=None):
+        raise AssertionError("collect_catalog must not run on a cache hit")
+
+    monkeypatch.setattr(mc, "collect_catalog", fail_collect)
+
+    agent = FakeAgent()
+    key = (
+        id(agent),
+        mc._current_model(agent),
+        mc._active_provider(agent),
+    )
+    cache = _RacyCache()
+    cache[key] = (mc.time.monotonic(), cached_payload)
+    monkeypatch.setattr(mc, "_CACHE", cache)
+
+    assert model_catalog(agent) is cached_payload
+    assert cache.get_calls == 2
+
+
 # --------------------------------------------------------------------------
 # select_model
 # --------------------------------------------------------------------------

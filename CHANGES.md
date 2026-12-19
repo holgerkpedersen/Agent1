@@ -1,3 +1,55 @@
+## 2026-12-19 - test(commands): session_cmd 100%, implement_safety 100%, cleanup_cmd 99%, model_catalog 100%
+
+**Change**: extended the highest-value untested command coverage on the
+"next round" candidate list. Four modules moved to (near) full coverage:
+
+- `tests/test_session_cmd.py` (+343 lines, 43 tests total):
+  `agent_core/commands/session_cmd.py` **100%** (169 statements, 0 misses).
+- `tests/test_implement_safety.py` (+78 lines, 87 tests total):
+  `agent_core/commands/implement_safety.py` **100%** (63 statements, 0 misses).
+- `tests/test_cleanup_cmd.py` (new, 14 tests):
+  `agent_core/commands/cleanup_cmd.py` **99%** (98 statements, 1 miss: line 15,
+  the unreachable `if TYPE_CHECKING:` import of `Agent`). Covers the
+  unreferenced-file scan, the protected-file marker, the declined-delete path,
+  and that the consumer-closure suggestion never proposes a file that real code
+  imports, plus the shadowing-stdlib-directory guard.
+- `agent_core/tests/test_plan_workflow.py` (+36 lines, 46 tests total): the
+  `finish_plan` / `fail_plan` fallbacks to `plan_proposed.md` when `start` was
+  skipped, and the `FileNotFoundError` when no plan file exists.
+
+**Coverage extended**: added `tests/test_model_catalog.py` (new, 31 tests) for
+`agent_core/commands/model_catalog.py`, the single collector that both the REPL
+`/models` command and the dashboard chat endpoint consume. The module reaches
+**100%** (159 statements). The last miss — line 279, the cache re-check *inside*
+`_FETCH_LOCK` — is only reachable when another thread fills the cache in the
+unlock→lock window. `test_model_catalog_rechecks_the_cache_inside_the_lock`
+forces that interleaving with a cache whose first `get` misses and second hits,
+and a `collect_catalog` stub that raises to prove the cached payload is served
+instead of a second fetch.
+
+**Reason**: the caching contract is the part that silently breaks. The suite now
+pins that the catalogue is cached per `(agent id, model, provider)`, that
+`fresh=True` bypasses the cache, that a switch invalidates it, and that stale
+keys for the same agent are dropped so a long-lived process cannot grow one
+entry per switch.
+
+**Files**: `tests/test_cleanup_cmd.py`, `tests/test_model_catalog.py` (new);
+`tests/test_session_cmd.py`, `tests/test_implement_safety.py`,
+`agent_core/tests/test_plan_workflow.py` (extended).
+
+**Verification**: `python -m pytest tests/test_cleanup_cmd.py
+tests/test_model_catalog.py tests/test_session_cmd.py
+tests/test_implement_safety.py agent_core/tests/test_plan_workflow.py -q` ->
+220 tests collected. `python -m pytest tests/test_model_catalog.py -q` -> 31
+passed in 3.41s. Coverage:
+`agent_core\commands\model_catalog.py 159 0 100%`;
+`agent_core\commands\session_cmd.py 169 0 100%`;
+`agent_core\commands\implement_safety.py 63 0 100%`;
+`agent_core\commands\cleanup_cmd.py 98 1 99% 15`.
+Guard suite `python -m pytest tests/test_no_redef_guard.py
+tests/test_dead_assignment_guard.py tests/test_unique_test_basenames.py
+tests/test_lint_guard.py -q` -> 33 passed in 10.11s.
+
 ## 2026-12-18 - test(commands): dry-run gate suite (100%) + write-review abort branches (98%)
 
 **Change**: added `tests/test_plan_dry_run.py` (14 tests) covering
