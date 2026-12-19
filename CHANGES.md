@@ -1,4 +1,78 @@
+## 2026-12-19 - test(commands): habits_cmd 61% -> 99% (+ correction of the plan_lifecycle claim below)
+
+**Change**: next candidate from the coverage programme.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/habits_cmd.py` | 61% | **99%** | 97 | 1 (line 33) |
+
+The single remaining miss is line 33, the `from agent import Agent` import
+inside `if TYPE_CHECKING:` — never executed at runtime (same shape as the
+`cleanup_cmd.py` miss documented above).
+
+- `tests/test_habits_command_edges.py` (new, 13 tests, `tests/` so CI collects
+  it — `pyproject.toml:171` sets `testpaths = ["tests"]`):
+  - `name` / `help_text` metadata, and every documented sub-command
+    (`pin`, `forget`, `mine`, `off`, `on`) is advertised in the help text.
+  - `pin` with no text and with whitespace-only text prints
+    `Usage: habits pin "<text>"` and **does not create** a ledger.
+  - `forget` with a missing index and with a non-integer index print
+    `Usage: forget <n>`; the ledger file is asserted **byte-unchanged**. Two
+    real behaviours are pinned alongside them: trailing arguments after the
+    index are ignored, and a negative index removes the last habit (no file
+    corruption).
+  - `list`: the empty-workspace hint points at `habits mine`; populated rows
+    render `[n] text (seen N×, category)` under a header carrying the count; a
+    hand-edited non-dict ledger entry (`"raw string"`, `None`) renders instead
+    of crashing the command.
+  - `_trace_records` (0% before): missing `reports/traces` -> `[]`; blank
+    lines, invalid JSON, a JSON array and a bare JSON string are all skipped
+    while real objects survive; files are read in sorted name order and
+    non-`.jsonl` files ignored; an unreadable `*.jsonl` entry (a directory —
+    `Path.open` raises `OSError`) and an unreadable traces directory
+    (`Path.glob` raising) are both swallowed, never raised.
+  - `habits mine` reports the trace records it actually parsed
+    (`0 message(s) + 2 trace record(s)`).
+  - `off` / `on` when `set_pref` raises: the failure is reported once, no
+    success message is printed, and the command still returns `True` so the
+    REPL survives. With a working pref store, `habits_enabled` is persisted
+    `False` / `True`, the effect line is printed, and the mined habits survive
+    the round trip.
+
+**Correction to the entry immediately below**: its premise about
+`plan_lifecycle.py` was wrong in two ways and is retracted.
+
+1. "no test reference anywhere ... zero occurrences of the name" is false.
+   `agent_core/tests/test_plan_workflow.py` imports `PlanLifecycleManager`
+   and `append_log` (line 28), names `plan_lifecycle` in its docstring header
+   (line 5) and has a dedicated section at line 107.
+2. "0% -> 100%" (all 47 statements unexecuted) is false. Measured from the
+   pre-commit revision of that file (`cda573b^`, 46 tests passing):
+   `agent_core\commands\plan_lifecycle.py 47 stmts, 0 miss, 100%`. Coverage of
+   the module was **already 100%** before the commit.
+
+What the previous round did real work on: `tests/test_plan_lifecycle.py` (new,
+17 tests) and `agent_core/tests/test_plan_workflow.py` (+3 tests) move that
+verification into `tests/`, which is the only tree the default pytest run
+collects — `pyproject.toml:171` sets `testpaths = ["tests"]`. So the earlier
+`agent_core/tests/`-only coverage was invisible to a plain `pytest` run. That
+is the defensible reason for the new file; the "0%" framing was not.
+
+The `implement_safety 100%` figure in the same entry is accurate, but the +78
+lines did not raise it: measuring `cda573b^`'s `tests/test_implement_safety.py`
+(87 tests passing) gives `agent_core\commands\implement_safety.py 63 stmts,
+0 miss, 100%`. Those tests are still worth keeping — they pin
+`_extract_file_context` / `_extract_task_line` behaviour — they just were not a
+coverage gain.
+
+**Verification**: `python -m pytest tests/test_habits.py
+tests/test_habits_command_edges.py -q --no-cov` -> 28 passed in 4.50s (15 + 13).
+Coverage: `agent_core\commands\habits_cmd.py 97 1 99% 33`.
+
 ## 2026-12-19 - test(commands): plan_lifecycle 0% -> 100%
+
+> **Superseded**: the "0% / no test reference anywhere" premise of this entry is
+> retracted — see the correction in the entry above (`habits_cmd 61% -> 99%`).
 
 **Change**: next candidate from the coverage programme. This is the only module
 in `agent_core/commands/` with **no test reference anywhere** in `tests/`:
