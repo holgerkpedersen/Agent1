@@ -1,3 +1,63 @@
+## 2026-12-19 - test(commands): jev_cmd 79% -> 99%, workspace_cmd 88% -> 99%, mcp_cmd 82% -> 99%
+
+**Change**: next candidates from the coverage programme — three command modules
+whose uncovered branches were still the biggest gaps after the previous rounds.
+
+| Module | Before | After | Statements | Misses |
+|---|---|---|---|---|
+| `agent_core/commands/jev_cmd.py` | 79% | **99%** | 217 | 1 (line 41) |
+| `agent_core/commands/mcp_cmd.py` | 82% | **99%** | 184 | 1 (line 30) |
+| `agent_core/commands/workspace_cmd.py` | 88% | **99%** | 172 | 1 (line 33) |
+
+All three remaining misses are the `if TYPE_CHECKING:` import block — never
+executed at runtime (same shape as the `demo_data_cmd.py` / `paste_image_cmd.py`
+misses documented above).
+
+- `tests/test_jev_cmd.py` (+19 tests): argument validation and the outcome paths
+  of the `jev` command, with `jev_decide` replaced by a recording stub.
+  - `--samples` rejects non-numeric and missing values, `--threshold` rejects
+    non-numeric values, `--mechanism` rejects an unknown name; a missing
+    question and an invalid question are both reported, and the help text names
+    every documented form.
+  - `--state` / `--rubric` are forwarded to the engine; an unreadable `--state`
+    file reports instead of crashing, and an engine exception is reported.
+  - An explicit `--threshold` beats the calibrated one; calibration is used when
+    enough labels exist and falls back to the default when calibration fails.
+  - `stats --last` limits the window, a junk `--last` is rejected, and unknown
+    tokens are ignored; `label` records a note, rejects an unknown outcome and
+    ignores extra tokens.
+- `tests/test_mcp_cmd.py` (+19 tests): the usage and error branches of every
+  subcommand.
+  - An unknown subcommand names it; `status` with no servers points at `add`;
+    `add` with too few args shows usage, `add --http` reads the env/header flags,
+    and two URLs are rejected.
+  - `remove`, `connect`, `disconnect`, `tools`, `call`, `resources`, `read` and
+    `expose` each show usage when a name/tool/uri is missing; a failed spawn is
+    reported, and a disconnected server is named.
+  - `call` rejects a non-object JSON argument; the command advertises its name
+    and subcommands.
+- `tests/test_workspace_command.py` (+19 tests): the grant/revoke lifecycle and
+  the degraded-environment branches.
+  - `grant` requires a target, persists the root for the session, is idempotent
+    for the same root, and reports a missing directory without changing access;
+    `grants` lists nothing when empty and lists a granted root; `revoke` reports
+    the removed grant, requires a target and names an unknown grant.
+  - Without a session state dir, `grant` / `grants` / `revoke` all refuse and
+    say so; an unwritable alias store is reported, not swallowed.
+  - The command advertises its name and `homework`; the current root is empty
+    without an agent and survives a broken effective dir; `rebuild_prompt`
+    tolerates a failing refresh and is a no-op without the hook; `show` prints
+    the git branch when present.
+
+**Verification**: `python -m pytest tests/test_jev_cmd.py tests/test_mcp_cmd.py
+tests/test_workspace_command.py -q --no-header -p no:cacheprovider --no-cov` ->
+125 passed, 13.42s. Coverage over the three modules together with the related
+suites (`tests/test_jev_strategy.py`, `tests/test_mcp_safety_review.py`,
+`tests/test_speculate_nlp_tool.py`, `tests/test_workspace_grant.py`) -> 221
+passed, 1 skipped; `agent_core\commands\jev_cmd.py 217 1 99% 41`,
+`agent_core\commands\mcp_cmd.py 184 1 99% 30`,
+`agent_core\commands\workspace_cmd.py 172 1 99% 33`.
+
 ## 2026-12-19 - test(commands): demo_data_cmd 68% -> 99%, paste_image_cmd 68% -> 99%
 
 **Change**: next candidates from the coverage programme — two of the smallest,
