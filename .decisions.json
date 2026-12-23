@@ -11480,5 +11480,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "561",
+    "date": "2026-12-23T22:27:53+00:00",
+    "title": "Change tests/test_shell_utils_hints.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_shell_utils_hints.py (5296 bytes) [verify] py_compile ✓ [verify] ruff style 5 (advisory - do not edit again just for formatting): test_shell_utils_hints.py:131: E501 L",
+    "decision": "write modified tests/test_shell_utils_hints.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_shell_utils_hints.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "562",
+    "date": "2026-12-23T22:46:57+00:00",
+    "title": "Change tests/test_pytest_full_run_gate.py",
+    "context": "Edited C:\\Dev\\Agent1\\tests\\test_pytest_full_run_gate.py [verify] py_compile ✓ [verify] ruff style 11 (advisory - do not edit again just for formatting): test_pytest_full_run_gate.py:713: E501 Line too",
+    "decision": "edit modified tests/test_pytest_full_run_gate.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_pytest_full_run_gate.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

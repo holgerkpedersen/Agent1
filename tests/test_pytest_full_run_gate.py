@@ -694,3 +694,87 @@ class TestGateReset:
         gate.reset()  # must not raise on a dead git
         assert gate.runs == 0
         assert gate._baseline == set(), "git failure degrades to an empty baseline"
+
+
+class TestFullRunGateProperties:
+    """Characterization tests for FullRunGate.max_runs and baseline_for."""
+
+    def test_max_runs_property_returns_configured_value(self, tmp_path) -> None:
+        """max_runs property returns the configured budget."""
+        gate = FullRunGate(str(tmp_path), max_full_runs=3, baseline=set())
+        assert gate.max_runs == 3
+
+    def test_max_runs_defaults_to_env(self, monkeypatch, tmp_path) -> None:
+        """When max_full_runs is None, max_runs comes from the environment."""
+        monkeypatch.setenv(MAX_FULL_RUNS_ENV, "2")
+        gate = FullRunGate(str(tmp_path), baseline=set())
+        assert gate.max_runs == 2
+
+    def test_baseline_for_primary_repo(
+        self, tmp_path
+    ) -> None:
+        """baseline_for the primary repo returns the constructor baseline."""
+        primary = tmp_path / "agent1"
+        primary.mkdir()
+        baseline_files = {"file1.py", "file2.py"}
+        gate = FullRunGate(str(primary), baseline=baseline_files)
+
+        result = gate.baseline_for(str(primary))
+        assert result == baseline_files
+
+    def test_baseline_for_foreign_repo_returns_empty_set(self, tmp_path) -> None:
+        """baseline_for a foreign repo returns an empty set (no baseline yet)."""
+        primary = tmp_path / "agent1"
+        foreign = tmp_path / "kanban"
+        primary.mkdir()
+        foreign.mkdir()
+
+        gate = FullRunGate(str(primary), baseline={"file1.py"})
+
+        # Foreign repo has no baseline until first check() captures it
+        result = gate.baseline_for(str(foreign))
+        assert result == set()
+
+    def test_baseline_for_normalizes_paths(self, tmp_path) -> None:
+        """baseline_for normalizes paths (case/shape-insensitive)."""
+        primary = tmp_path / "agent1"
+        primary.mkdir()
+        gate = FullRunGate(str(primary), baseline={"file.py"})
+
+        # Same path with different casing or trailing separator
+        result1 = gate.baseline_for(str(primary))
+        result2 = gate.baseline_for(str(primary) + os.sep)
+
+        assert result1 == result2 == {"file.py"}
+
+    def test_baseline_for_foreign_repo_stays_empty_after_check(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        """baseline_for a foreign repo stays empty even after check().
+
+        The docstring says 'a FOREIGN repo has none' — check() does NOT
+        capture foreign baselines into _baselines.  This is intentional:
+        the primary baseline exists to stop read-only probes from burning
+        the suite, but foreign repos are work targets where any real change
+        earns a run immediately (no lazy baseline).
+        """
+        primary = tmp_path / "agent1"
+        foreign = tmp_path / "kanban"
+        primary.mkdir()
+        foreign.mkdir()
+
+        def _changed(root: str) -> set[str]:
+            return {"src/security.py"} if str(root) == str(foreign) else set()
+
+        monkeypatch.setattr(pytest_gate, "changed_real_files", _changed)
+        gate = FullRunGate(str(primary), baseline=set())
+
+        # Before check, foreign has no baseline
+        assert gate.baseline_for(str(foreign)) == set()
+
+        # After check, foreign STILL has no baseline (by design)
+        gate.check(str(foreign))
+        result = gate.baseline_for(str(foreign))
+
+        # Foreign repos never get a baseline — they earn runs immediately
+        assert result == set()

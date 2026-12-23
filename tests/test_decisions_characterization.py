@@ -687,6 +687,39 @@ class TestDecisionCache:
         graph2 = cache.get_graph()
         assert graph1 is graph2  # Same object (cached)
 
+    def test_caches_category_index(self, populated_ws: Path):
+        from agent_core.decisions import DecisionCache
+
+        cache = DecisionCache(populated_ws)
+        idx1 = cache.get_category_index()
+        idx2 = cache.get_category_index()
+        assert idx1 is idx2  # Same object (cached)
+
+    def test_category_index_maps_categories_to_decision_ids(self, populated_ws: Path):
+        from agent_core.decisions import DecisionCache
+
+        cache = DecisionCache(populated_ws)
+        index = cache.get_category_index()
+
+        # Should have entries for the categories in the decisions
+        assert isinstance(index, dict)
+        assert len(index) > 0
+
+        # Each value should be a list of decision IDs (strings)
+        for category, ids in index.items():
+            assert isinstance(category, str)
+            assert isinstance(ids, list)
+            assert all(isinstance(did, str) for did in ids)
+
+    def test_category_index_empty_workspace(self, ws: Path):
+        from agent_core.decisions import DecisionCache
+
+        cache = DecisionCache(ws)
+        index = cache.get_category_index()
+
+        # Empty workspace should return empty index
+        assert index == {}
+
 
 class TestExtractFromAnalysis:
     @pytest.mark.asyncio
