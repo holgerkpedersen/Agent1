@@ -11440,5 +11440,45 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "559",
+    "date": "2026-12-23T19:59:10+00:00",
+    "title": "Change tests/test_turn_loop_stale_files.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_turn_loop_stale_files.py (9579 bytes) [verify] py_compile ✓ [verify] ruff style 46 (advisory - do not edit again just for formatting): test_turn_loop_stale_files.py:12",
+    "decision": "write modified tests/test_turn_loop_stale_files.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_turn_loop_stale_files.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "560",
+    "date": "2026-12-23T20:17:19+00:00",
+    "title": "Change tests/test_config_advanced.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_config_advanced.py (11752 bytes) [verify] py_compile ✓ [verify] ruff style 46 (advisory - do not edit again just for formatting): test_config_advanced.py:1: E501 Line",
+    "decision": "write modified tests/test_config_advanced.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_config_advanced.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]
