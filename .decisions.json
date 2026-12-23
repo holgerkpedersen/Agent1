@@ -11043,9 +11043,10 @@
     ],
     "contradictions": [],
     "resolved_by": null,
-    "status": "active",
+    "status": "archived",
     "category": "autonomous",
-    "source": "agent"
+    "source": "agent",
+    "resolution_note": "Affected files no longer exist in workspace (stale reference)."
   },
   {
     "id": "539",
@@ -11101,9 +11102,10 @@
     ],
     "contradictions": [],
     "resolved_by": null,
-    "status": "active",
+    "status": "archived",
     "category": "autonomous",
-    "source": "agent"
+    "source": "agent",
+    "resolution_note": "Affected files no longer exist in workspace (stale reference)."
   },
   {
     "id": "542",
@@ -11232,6 +11234,166 @@
     "tags": [
       "autonomous",
       "tests"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "549",
+    "date": "2026-12-22T23:23:55+00:00",
+    "title": "Change tests/test_patch_utils_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_patch_utils_coverage.py (9430 bytes) [verify] py_compile ✓ [verify] ruff style 2 (advisory - do not edit again just for formatting): test_patch_utils_coverage.py:10: F",
+    "decision": "write modified tests/test_patch_utils_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_patch_utils_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "550",
+    "date": "2026-12-22T23:49:11+00:00",
+    "title": "Change tests/test_plan_finish_eval_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_plan_finish_eval_coverage.py (9764 bytes) [verify] py_compile ✓ [verify] ruff style 4 (advisory - do not edit again just for formatting): test_plan_finish_eval_coverag",
+    "decision": "write modified tests/test_plan_finish_eval_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_plan_finish_eval_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "551",
+    "date": "2026-12-23T00:14:40+00:00",
+    "title": "Change tests/test_decisions_index_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_decisions_index_coverage.py (10930 bytes) [verify] py_compile ✓ [verify] ruff style 7 (advisory - do not edit again just for formatting): test_decisions_index_coverage",
+    "decision": "write modified tests/test_decisions_index_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_decisions_index_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "552",
+    "date": "2026-12-23T00:43:09+00:00",
+    "title": "Change tests/test_history_compaction_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_history_compaction_coverage.py (17756 bytes) [verify] py_compile ✓ [verify] ruff style 5 (advisory - do not edit again just for formatting): test_history_compaction_co",
+    "decision": "write modified tests/test_history_compaction_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_history_compaction_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "553",
+    "date": "2026-12-23T01:30:24+00:00",
+    "title": "Change tests/test_run_utils_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_run_utils_coverage.py (16615 bytes) [verify] py_compile ✓ [verify] ruff style 22 (advisory - do not edit again just for formatting): test_run_utils_coverage.py:5: F401",
+    "decision": "write modified tests/test_run_utils_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_run_utils_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "554",
+    "date": "2026-12-23T01:32:26+00:00",
+    "title": "Change tests/test_agent_effects_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_agent_effects_coverage.py (10673 bytes) [verify] py_compile ✓ [verify] ruff style 6 (advisory - do not edit again just for formatting): test_agent_effects_coverage.py:",
+    "decision": "write modified tests/test_agent_effects_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_agent_effects_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "555",
+    "date": "2026-12-23T01:37:04+00:00",
+    "title": "Change tests/test_prompt_history_coverage.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_prompt_history_coverage.py (24489 bytes) [verify] py_compile ✓ [verify] ruff style 13 (advisory - do not edit again just for formatting): test_prompt_history_coverage.",
+    "decision": "write modified tests/test_prompt_history_coverage.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_prompt_history_coverage.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "556",
+    "date": "2026-12-23T15:06:40+00:00",
+    "title": "Change agent_core/path_utils.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\path_utils.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/path_utils.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/path_utils.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
     ],
     "contradictions": [],
     "resolved_by": null,

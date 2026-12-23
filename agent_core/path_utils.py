@@ -131,11 +131,14 @@ def normalize_path(
     except ValueError:
         raise SecurityViolationError(f"Path escapes workspace boundary: {raw}")
 
-    # Apply symlink policy enforcement
-    if not follow_symlinks and target.is_symlink():
-        raise SecurityViolationError(
-            f"Symlinks are prohibited in this workspace: {raw}"
-        )
+    # Apply symlink policy enforcement. Check the original path (before resolve)
+    # because .resolve() follows symlinks, making is_symlink() always False.
+    if not follow_symlinks:
+        check_path = raw_path if raw_path.is_absolute() else (resolved_ws / raw_path)
+        if check_path.is_symlink():
+            raise SecurityViolationError(
+                f"Symlinks are prohibited in this workspace: {raw}"
+            )
 
     return target
 
