@@ -182,7 +182,11 @@ class TestNoteEffectAndTakeTraceEffects:
         agent = SimpleNamespace(_pending_effects=[])
         _note_effect(agent, "/some/file.py")
         assert len(agent._pending_effects) == 1
-        assert agent._pending_effects[0] == os.path.abspath("/some/file.py")
+        # On Windows, to_windows_path converts /some/... to C:\some\..., so use
+        # the same conversion for the expected value.
+        from agent_core.path_utils import to_windows_path
+        expected = os.path.abspath(to_windows_path("/some/file.py"))
+        assert agent._pending_effects[0] == expected
 
     def test_note_effect_no_duplicate(self):
         agent = SimpleNamespace(_pending_effects=[])
