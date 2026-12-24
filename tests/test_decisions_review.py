@@ -1,6 +1,8 @@
 """Tests for the decision-ledger health check (decision #054, #080-#087)."""
 
 from agent_core.decisions import (
+    STATUS_ARCHIVED,
+    STATUS_VOID,
     find_stale_decisions,
     find_open_contradictions,
     find_meta_warnings,
@@ -105,6 +107,18 @@ def test_stale_marks_do_not_mutate_ledger_records(tmp_path):
     record = _decision("001", ["gone.py"])
     find_stale_decisions(tmp_path, [record])
     assert "_missing_files" not in record
+
+
+def test_archived_decision_with_missing_file_is_not_stale(tmp_path):
+    """Archived records are historical and must not trip the staleness audit."""
+    decisions = [_decision("001", ["gone.py"], status=STATUS_ARCHIVED)]
+    assert find_stale_decisions(tmp_path, decisions) == []
+
+
+def test_void_decision_with_missing_file_is_not_stale(tmp_path):
+    """Void records are historical and must not trip the staleness audit."""
+    decisions = [_decision("001", ["gone.py"], status=STATUS_VOID)]
+    assert find_stale_decisions(tmp_path, decisions) == []
 
 
 # ── find_open_contradictions ───────────────────────────────────────────────
