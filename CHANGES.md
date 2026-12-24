@@ -47,6 +47,15 @@ records with a missing `affected_files` entry as `find_stale_decisions` == []
 `tests/test_decisions_review.py tests/test_decisions_characterization.py` ->
 142 passed.
 
+**Re-verification after the fix commits**: full suite
+(`python -m pytest --lf -q --no-cov`) -> **9874 passed, 24 skipped** in
+2281.91s (9898 collected). `python -X utf8 scripts/audit_invariants.py` ->
+`OK (warnings are informational)`, exit 0. The `--lf` lane means conftest
+`_is_full_run` was False, so the measured 2281.91s was not written to
+`PYTEST_LAST_FULL_RUN_SECONDS` in the (untracked) `.env`; that value is a
+record, never a cap — the budget is
+`max(PYTEST_FULL_SUITE_TIMEOUT 10000, last * 1.5)`.
+
 ## 2026-12-19 - test(shell_utils): 89% -> 100% via platform-faked branch suite
 
 **Change**: next candidate in the "high value candidates for next round"
