@@ -1,3 +1,41 @@
+## 2026-12-24 - fix: three CI failures (leaked dashboard wiring, env-dependent shell guard, stale ledger refs)
+
+**Change**: a full-suite run ended with 3 failures out of 9867; each had a
+different root cause, and only one was a product defect.
+
+- `test_dashboard_post_steering_without_chat_is_a_clean_error` — the handler
+  class carries process-global wiring (`_chat`, `_collector`, `_alert_rules`,
+  `_evaluate_alerts`, `_refresh`) that `DashboardAPIServer.configure()`
+  assigns on `DashboardAPIHandler` **itself**, and `_chat_service()` returned
+  `DashboardAPIHandler._chat` by name. An earlier dashboard test left a live
+  chat stub there, so a metrics-only handler answered `ok: true` from someone
+  else's service. `_chat_service()` now reads `self._chat`
+  (`agent_core/monitoring/dashboard_api.py:394`), so a subclass or instance
+  declaration wins while base-class wiring stays visible; new autouse fixture
+  `_restore_dashboard_handler_state` (`conftest.py:324`) snapshots and
+  restores all five attributes around every test. Two regression tests added
+  in `tests/test_steering.py`.
+- `test_shell_builtin_with_dangerous_args_rejected` — the test assumed `echo`
+  has no executable on Windows, but Git for Windows ships
+  `usr/bin/echo.exe`, so the command **resolved** and the `FileNotFoundError`
+  branch holding the dangerous-arg guard was never entered. The test now
+  patches `asyncio.create_subprocess_exec` with `FileNotFoundError` to force
+  that branch on any host; the guard itself (`_args_are_shell_safe`) was
+  already correct and is unchanged.
+- `test_real_repo_is_emoji_free` — `audit_invariants.py` exits non-zero when
+  an **active** ledger decision names a file that no longer exists. Decisions
+  #557 and #558 still recorded the long-deleted `_fix_e501.py` and
+  `_fix_e501_run_utils.py`. Repaired the data, not the audit: both moved
+  `active` -> `archived` through `agent_core.decisions.load_decisions` /
+  `save_decisions` (the transition `decide set-status` performs), which is
+  what `find_stale_decisions` skips. `.decisions.json` diff is two `status`
+  lines; nothing was deleted.
+
+**Tests**: `tests/test_steering.py tests/test_subprocess_utils_characterization.py
+tests/test_text_policy.py` -> 84 passed in 36s. Full suite ->
+**9867 passed, 24 skipped** in 2013.75s. `python -X utf8
+scripts/audit_invariants.py` -> `OK (warnings are informational)`, exit 0.
+
 ## 2026-12-19 - test(shell_utils): 89% -> 100% via platform-faked branch suite
 
 **Change**: next candidate in the "high value candidates for next round"

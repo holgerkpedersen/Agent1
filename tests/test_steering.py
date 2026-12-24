@@ -397,3 +397,52 @@ def test_dashboard_get_steering_drain_returns_messages_once() -> None:
     assert status == 200
     assert payload["messages"] == ["first", "second"]
     assert payload["pending"] == 0
+
+
+# ── regression: metrics-only dashboard must not inherit a stale chat service ──
+
+
+def test_subclass_chat_override_beats_base_class_wiring() -> None:
+    """Regression: a subclass declaring ``_chat = None`` is a metrics-only handler.
+
+    ``DashboardAPIServer.configure()`` wires ``_chat`` on
+    ``DashboardAPIHandler`` itself.  ``_chat_service()`` used to read
+    ``DashboardAPIHandler._chat`` by name, so the base-class value ALWAYS won
+    and ``Handler._chat = None`` was silently ignored — a metrics-only
+    dashboard answered "ok: true" from a service it did not own.
+    """
+
+    class MetricsOnly(DashboardAPIHandler):
+        _chat = None
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    with _stubbed_chat_service(object()):  # base class holds a live service
+        assert MetricsOnly._chat is None
+        handler = object.__new__(MetricsOnly)  # no request needed for the lookup
+        assert handler._chat_service() is None
+
+
+def test_conftest_fixture_restores_dashboard_handler_wiring() -> None:
+    """Regression: leaked class wiring must not survive a test.
+
+    ``test_build_dashboard_applies_default_rules`` wires a chat service and
+    left it on the class, so a later "no live agent" test answered from a dead
+    stub.  The autouse ``_restore_dashboard_handler_state`` fixture in
+    conftest.py must put every wired attribute back.
+    """
+    import conftest as _conftest
+    from agent_core.monitoring.dashboard_api import DashboardAPIHandler
+
+    fixture_body = _conftest._restore_dashboard_handler_state._get_wrapped_function()
+    saved = DashboardAPIHandler._chat
+    gen = fixture_body()
+    next(gen)  # enter: snapshot taken
+    try:
+        DashboardAPIHandler._chat = "LEAKED-SERVICE"
+        with pytest.raises(StopIteration):  # exit: teardown restores, then ends
+            next(gen)
+        assert DashboardAPIHandler._chat is saved
+    finally:
+        DashboardAPIHandler._chat = saved

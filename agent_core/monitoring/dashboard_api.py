@@ -392,7 +392,12 @@ class DashboardAPIHandler(BaseHTTPRequestHandler):
     # why the loopback-only bind and the POST guard above are mandatory.
 
     def _chat_service(self) -> Optional[Any]:
-        return DashboardAPIHandler._chat
+        # Read through the instance so a SUBCLASS may declare its own wiring.
+        # ``configure()`` still assigns on ``DashboardAPIHandler`` itself, and
+        # that class attribute stays visible here — but a test (or a metrics-only
+        # handler subclass) that sets ``Handler._chat = None`` must actually win
+        # over a service a previous configure() left on the base class.
+        return self._chat
 
     def _chat_history(self) -> Dict[str, Any]:
         service = self._chat_service()

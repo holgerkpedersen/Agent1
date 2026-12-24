@@ -322,6 +322,29 @@ def _clear_flow_stop_between_tests() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _restore_dashboard_handler_state() -> None:
+    """Restore ``DashboardAPIHandler``'s process-global wiring around each test.
+
+    The handler class carries shared wiring (``_chat``, ``_collector``,
+    ``_alert_rules``, ``_evaluate_alerts``, ``_refresh``) that
+    ``DashboardAPIServer.configure()`` assigns on the CLASS.  Any test that
+    builds or starts a dashboard therefore leaks that wiring into every later
+    test: ``test_build_dashboard_applies_default_rules`` wired a chat service,
+    and ``test_dashboard_post_steering_without_chat_is_a_clean_error`` ("a
+    metrics-only dashboard has no live agent") then answered from that stale
+    service and reported ``ok: True`` instead of the clean "not configured"
+    error.  Snapshot + restore per test so isolation never depends on order.
+    """
+    from agent_core.monitoring.dashboard_api import DashboardAPIHandler
+
+    names = ("_chat", "_collector", "_alert_rules", "_evaluate_alerts", "_refresh")
+    saved = {name: getattr(DashboardAPIHandler, name) for name in names}
+    yield
+    for name, value in saved.items():
+        setattr(DashboardAPIHandler, name, value)
+
+
+@pytest.fixture(autouse=True)
 def _restore_repo_model_state() -> None:
     """Restore the live model.json/.env if a test changed them.
 

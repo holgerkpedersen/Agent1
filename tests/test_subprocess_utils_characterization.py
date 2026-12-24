@@ -193,10 +193,16 @@ class TestRunSubprocessWithTimeout:
 
     @pytest.mark.asyncio
     async def test_shell_builtin_with_dangerous_args_rejected(self):
-        # A builtin with metacharacters should NOT fall back to shell
+        # A builtin with metacharacters must NOT fall back to a shell.
+        # The "no standalone executable" condition is FORCED instead of being
+        # inferred from the host: Git for Windows ships usr/bin/echo.exe, so a
+        # plain `echo` lookup resolves and the guarded fallback is never
+        # entered - the command simply ran and the test raised nothing.
+        async def _file_not_found(*args, **kwargs):
+            raise FileNotFoundError(args[0] if args else "echo")
+
         cmd = ["echo", "foo|bar"]
-        # On Windows, echo is a builtin; the dangerous arg check should reject it
-        if sys.platform == "win32":
+        with patch("asyncio.create_subprocess_exec", side_effect=_file_not_found):
             with pytest.raises(ToolExecutionError, match="Executable not found"):
                 await run_subprocess_with_timeout(cmd, timeout_sec=5.0)
 
