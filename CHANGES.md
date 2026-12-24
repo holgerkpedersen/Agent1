@@ -36,6 +36,17 @@ tests/test_text_policy.py` -> 84 passed in 36s. Full suite ->
 **9867 passed, 24 skipped** in 2013.75s. `python -X utf8
 scripts/audit_invariants.py` -> `OK (warnings are informational)`, exit 0.
 
+**Follow-up (2026-12-24 11:49)**: the "non-active records are exempt from the
+staleness audit" rule had no test of its own — only `superseded` was covered
+(`tests/test_decisions_characterization.py`). Added
+`test_archived_decision_with_missing_file_is_not_stale` and
+`test_void_decision_with_missing_file_is_not_stale` to
+`tests/test_decisions_review.py`, locking `STATUS_ARCHIVED` / `STATUS_VOID`
+records with a missing `affected_files` entry as `find_stale_decisions` == []
+— the exact regression that produced the `#557`/`#558` audit error.
+`tests/test_decisions_review.py tests/test_decisions_characterization.py` ->
+142 passed.
+
 ## 2026-12-19 - test(shell_utils): 89% -> 100% via platform-faked branch suite
 
 **Change**: next candidate in the "high value candidates for next round"
