@@ -826,10 +826,31 @@ def _finish_turn(
     agent._nlp_workspace = None
 
 
+def _relpath_for_display(path: str, workspace: str) -> str:
+    """Workspace-relative, forward-slash path for display (never raises).
+
+    Paths arrive in either Windows (``C:\\Dev\\Agent1\\src\\main.py``) or POSIX
+    (``/home/user/project/src/main.py``) form, independent of the host running
+    the code.  On POSIX a backslash is an ordinary filename character, so
+    ``os.path.relpath`` on a Windows-style path resolves it against the CWD and
+    returns a garbage ``../C:/Dev/Agent1/src/main.py`` (ubuntu CI failure).
+    Normalizing the separators up front makes both forms work on both hosts.
+    """
+    norm_ws = workspace.replace("\\", "/")
+    norm_path = path.replace("\\", "/")
+    try:
+        rel = os.path.relpath(norm_path, norm_ws)
+    except (ValueError, AttributeError):
+        # Cross-drive on Windows, or a non-string workspace: report the
+        # absolute path in display form rather than exploding.
+        return norm_path
+    return rel.replace("\\", "/")
+
+
 def _relative_path(agent: "Agent", path: str) -> str:
     """Workspace-relative, forward-slash path for display (never raises)."""
     try:
-        return os.path.relpath(path, agent.workspace).replace("\\", "/")
+        return _relpath_for_display(path, agent.workspace)
     except (ValueError, AttributeError):
         return str(path)
 
@@ -911,8 +932,8 @@ def _print_self_review_note(agent: "Agent", mutated_files: list[str]) -> None:
 
     def _short(f: str) -> str:
         try:
-            return os.path.relpath(f, agent.workspace).replace("\\", "/")
-        except ValueError:
+            return _relpath_for_display(f, agent.workspace)
+        except (ValueError, AttributeError):
             return f
 
     shown = ", ".join((_short(f) for f in mutated_files[:6]))

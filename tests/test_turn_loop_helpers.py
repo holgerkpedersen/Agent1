@@ -16,6 +16,7 @@ from agent_core.turn_loop import (
     _is_action_request,
     _normal_turn_footer,
     _relative_path,
+    _relpath_for_display,
 )
 
 
@@ -169,6 +170,40 @@ class TestRelativePath:
         agent = Mock(spec=[])  # No workspace attribute
         result = _relative_path(agent, "/some/path")
         assert result == "/some/path"
+
+
+class TestRelpathForDisplay:
+    """Regression: Windows paths must resolve on a POSIX host too.
+
+    On POSIX a backslash is an ordinary filename character, so
+    ``os.path.relpath`` on a Windows-style path resolved it against the CWD
+    and returned ``../C:/Dev/Agent1/src/main.py`` (ubuntu-latest CI failure).
+    """
+
+    def test_windows_path_and_workspace(self):
+        assert _relpath_for_display(
+            "C:\\Dev\\Agent1\\src\\main.py", "C:\\Dev\\Agent1"
+        ) == "src/main.py"
+
+    def test_posix_path_and_workspace(self):
+        assert _relpath_for_display(
+            "/home/user/project/src/main.py", "/home/user/project"
+        ) == "src/main.py"
+
+    def test_mixed_separators(self):
+        assert _relpath_for_display(
+            "C:\\Dev\\Agent1\\src\\main.py", "C:/Dev/Agent1"
+        ) == "src/main.py"
+
+    def test_never_returns_backslash_or_cwd_escape(self):
+        result = _relpath_for_display("C:\\Dev\\Agent1\\src\\main.py", "C:/Dev/Agent1")
+        assert "\\" not in result
+        assert not result.startswith("..")
+
+    def test_path_outside_workspace_stays_relative(self):
+        assert _relpath_for_display("C:\\Other\\path.py", "C:\\Dev\\Agent1") == (
+            "../../Other/path.py"
+        )
 
 
 # ---------------------------------------------------------------------------
