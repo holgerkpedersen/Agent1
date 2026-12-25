@@ -105,12 +105,13 @@ line). Look at four things:
 | Model ignored explicit instructions (e.g. kept calling tools after being told to stop) | `bug` |
 | Final answer delivered despite stuck/cap/no_progress guards | `noise` |
 | Provider hiccup: run ended with outcome `error` early, no tool errors of the agent's making | `noise` |
+| Run died externally (no `loop_end`) and the only guard in the trace is a mid-run **steer** (`in_loop_compact`, `path_miss`, `intent_mismatch`, `steering`, `deadline`) | `noise` |
 | Model style variant (e.g. "autumn" vs "fall", US vs UK spelling) | `noise` |
 | Demo/fixture traces (`demo-*`) | `noise` |
 | Failure type you've seen succeed before on the same kind of task | `regression` |
 | Nothing wrong — ran as intended, or the failure is fully explained by the environment | `ok` |
 
-### Traps — the three ways to mislabel
+### Traps — the four ways to mislabel
 
 1. **Guard ≠ failure.** The stuck/cap guards stop the *loop*, not the answer.
    A 108-iteration run that ends `stuck` but produced a full final answer
@@ -121,6 +122,13 @@ line). Look at four things:
    diagnosis. Always confirm the mechanism against the actual event.
 3. **Don't label before checking the final answer.** The last `llm_response` is
    the ground truth of delivery. Check it first, always.
+4. **A steer guard is not a stop guard.** `in_loop_compact`, `path_miss`,
+   `intent_mismatch`, `steering` and `deadline` are emitted *mid-run* and the
+   loop keeps going. Only `stuck` / `no_mutation` / `budget_exhausted` end the
+   tool phase. So a trace with no `loop_end` whose only guard is a steer was
+   killed externally → `noise`; counting the steer as a stop would blame the
+   agent for someone else's `kill`. Unknown guard labels stay on the harsh side
+   (`bug`).
 
 ## 6. Delegating to the agent — when you can't decide
 

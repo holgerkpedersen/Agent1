@@ -26,6 +26,25 @@ _NOISE = "noise"
 #: Dispositions the agent may never assign (self-certification guard).
 AGENT_FORBIDDEN: frozenset[str] = frozenset({"ok", "regression"})
 
+#: Guard labels the loop emits and then CONTINUES past — mid-run steers, not
+#: terminations: in-run context compaction (agent_core/llm/tool_loop.py:1572),
+#: missing-path recovery (:1865, :2115), intent/action steer (:1679), the
+#: wrap-up deadline note (:1508) and mid-run user steering (:1462).
+#: Only the forced-synthesis labels (stuck / no_mutation / budget_exhausted)
+#: actually end the tool phase, so only those may be read as "the run was
+#: guard-terminated".  Counting a steer as a stop guard skipped the
+#: external-death branch below and mislabeled 46 externally-killed runs as
+#: agent bugs.  Unknown labels stay on the harsh side (not listed here).
+STEER_GUARDS: frozenset[str] = frozenset(
+    {
+        "in_loop_compact",
+        "path_miss",
+        "intent_mismatch",
+        "steering",
+        "deadline",
+    }
+)
+
 
 @dataclass
 class AutoReview:
@@ -55,6 +74,12 @@ def auto_review(graph: TraceGraph) -> AutoReview:
         for s in steps
         if s.kind == "guard_triggered" and s.payload.get("guard")
     ]
+    # Only the forced-synthesis guards end the tool phase.  A steer guard
+    # (compaction, missing-path recovery, deadline note, user steering) is
+    # emitted mid-run and the loop continues, so it is NO evidence that the
+    # agent terminated the run — and therefore no evidence against the agent
+    # when the process dies externally.
+    stop_guards = [g for g in guard_names if g not in STEER_GUARDS]
     writes = [
         s
         for s in steps
@@ -77,14 +102,15 @@ def auto_review(graph: TraceGraph) -> AutoReview:
             evidence.append(f"guard-terminated ({', '.join(guard_names)}) after answer")
         return AutoReview(_NOISE, "high", evidence or ["delivered final answer"])
 
-    # Interrupted runs (no loop_end, no guard) died externally — not agent
-    # behavior, and never with damage: the loop stops tool execution on death.
-    if not has_loop_end and not guard_names:
-        return AutoReview(
-            _NOISE,
-            "high",
-            [f"interrupted run (no loop_end, {len(steps)} events) — external death"],
-        )
+    # Interrupted runs with no STOP guard died externally — a steer guard in
+    # the trace (compaction / path recovery / deadline note) only means the
+    # loop was still working when the process died.  Not agent behavior, and
+    # never with damage: the loop stops tool execution on death.
+    if not has_loop_end and not stop_guards:
+        note = f"interrupted run (no loop_end, {len(steps)} events) — external death"
+        if guard_names:
+            note += f"; only mid-run steers ({', '.join(sorted(set(guard_names)))})"
+        return AutoReview(_NOISE, "high", [note])
 
     if errors:
         evidence.append(
@@ -111,8 +137,11 @@ def auto_review(graph: TraceGraph) -> AutoReview:
         return AutoReview(_BUG, "high", evidence)
 
     if not has_loop_end:
-        # guard fired, then the run died before writing loop_end
-        evidence.append("guard fired, run interrupted before loop_end")
+        # A real stop guard fired, then the run died before writing loop_end
+        evidence.append(
+            f"stop guard ({', '.join(sorted(set(stop_guards)))}) fired, then the "
+            "run was interrupted before loop_end"
+        )
         return AutoReview(_BUG, "medium", evidence)
 
     if outcome == "error":

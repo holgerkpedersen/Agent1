@@ -1,3 +1,39 @@
+## 2026-12-25 - fix(autoreview): a mid-run steer guard is not a stop guard
+
+**Change**: `auto_review` treated *any* `guard_triggered` event as proof the
+loop was guard-terminated, so a run that died externally was blamed on the
+agent whenever the trace happened to contain a mid-run steer. Five guard
+labels are emitted while the loop **continues** — `in_loop_compact`
+(`agent_core/llm/tool_loop.py:1572`), `path_miss` (:1865, :2115),
+`intent_mismatch` (:1679), the wrap-up `deadline` note (:1508) and mid-run
+`steering` (:1462). Only the forced-synthesis labels (`stuck`, `no_mutation`,
+`budget_exhausted`) end the tool phase.
+
+- New `STEER_GUARDS` set in `harnessfix/autoreview.py`; `auto_review` now
+  derives `stop_guards = [g for g in guard_names if g not in STEER_GUARDS]`
+  and keys the external-death branch (`not has_loop_end and not stop_guards`)
+  on it. The evidence note records the steers it ignored. Unknown labels stay
+  out of the set, so the harsh-by-default policy is unchanged: an unrecognised
+  guard still reads as a stop.
+- Measured across the corpus (5235 traces): **pre-fix 5120 noise / 115 bug ->
+  post-fix 5167 noise / 68 bug**, i.e. 47 externally-killed runs were
+  reclassified from `bug` to `noise`; all 68 remaining `bug`s carry a real
+  `stuck`/`no_mutation` stop guard.
+- Regression tests in `tests/test_autoreview.py`:
+  `trace_interrupted_with_steer_guard` added to the `GOLDEN` table
+  (`noise`/`high`) and `test_steer_guard_does_not_mask_a_real_stop_guard`,
+  which pins that a steer *plus* a real `stuck` guard is still `bug`. Proven
+  red without the fix: with `STEER_GUARDS` forced empty the fixture
+  classifies `bug`.
+- `docs/REVIEW_GUIDE.md`: added the steer-guard row to the section 5 decision
+  table and trap 4 ("a steer guard is not a stop guard").
+
+**Tests**: `tests/test_autoreview.py tests/test_text_policy.py` -> 56 passed.
+`tests/test_autoreview.py tests/test_text_policy.py tests/test_steering.py
+tests/test_subprocess_utils_characterization.py` -> 103 passed in 40.55s.
+`python -X utf8 scripts/audit_invariants.py` -> `OK (warnings are
+informational)`, exit 0.
+
 ## 2026-12-24 - fix: three CI failures (leaked dashboard wiring, env-dependent shell guard, stale ledger refs)
 
 **Change**: a full-suite run ended with 3 failures out of 9867; each had a

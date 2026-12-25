@@ -373,10 +373,35 @@ def trace_guard_after_answer(tmp_path):
     return w.path
 
 
+def trace_interrupted_with_steer_guard(tmp_path):
+    """Interrupted run whose only guard is a mid-run STEER, not a stop.
+
+    in_loop_compact is emitted and the loop continues; the process then died
+    externally.  46 of the 63 interrupted corpus traces look like this, and
+    counting the steer as a stop guard mislabeled them as agent bugs.
+    """
+    w = _base(tmp_path, "t11")
+    for i in range(4):
+        _read(w, i)
+    w.emit(
+        {
+            "kind": "guard_triggered",
+            "layer": "lifecycle",
+            "iteration": 2,
+            "guard": "in_loop_compact",
+            "note": "compacted in-loop history",
+        }
+    )
+    for i in range(4, 8):
+        _read(w, i)
+    return w.path
+
+
 GOLDEN = [
     (trace_fixture_delivered_after_tool_error, "noise", "high"),
     (trace_demo_fixture, "noise", "high"),
     (trace_interrupted_no_guard, "noise", "high"),
+    (trace_interrupted_with_steer_guard, "noise", "high"),
     (trace_tool_error_no_answer, "bug", "high"),
     (trace_stuck_after_edits, "bug", "high"),
     (trace_stuck_no_answer, "bug", "high"),
@@ -396,6 +421,33 @@ def test_golden_patterns(tmp_path, builder, expected, conf):
     assert verdict.disposition == expected
     assert verdict.confidence == conf
     assert verdict.evidence
+
+
+def test_steer_guard_does_not_mask_a_real_stop_guard(tmp_path):
+    """A steer guard alongside a real stop guard must still be a bug."""
+    w = _base(tmp_path, "t12")
+    for i in range(4):
+        _read(w, i)
+    w.emit(
+        {
+            "kind": "guard_triggered",
+            "layer": "lifecycle",
+            "iteration": 2,
+            "guard": "in_loop_compact",
+            "note": "compacted in-loop history",
+        }
+    )
+    w.emit(
+        {
+            "kind": "guard_triggered",
+            "layer": "lifecycle",
+            "iteration": 3,
+            "guard": "stuck",
+            "note": "repeated identical call",
+        }
+    )
+    verdict = auto_review(compile_trace(w.path))
+    assert verdict.disposition == "bug"
 
 
 def test_agent_note_is_prefixed(tmp_path):
