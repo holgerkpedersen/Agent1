@@ -55,6 +55,7 @@ _BRANCH_TOOLS: frozenset[str] = frozenset(
         "definitions",
         "references",
         "web_search",
+        "arxiv",
         "get_current_datetime",
     }
 )
@@ -170,7 +171,7 @@ def _looks_like_tool_call(text: str) -> bool:
 #: NOT call a single tool, and the 1.5B judge rated its own hallucination 0.83
 #: — it was COMMITted.  Such text is a non-answer, never a candidate.
 _FAKE_TOOL_XML_RE = re.compile(
-    r"<\s*/?\s*(?:definitions|references|search|web_search|read|read_skill|"
+    r"<\s*/?\s*(?:definitions|references|search|web_search|arxiv|read|read_skill|"
     r"list_files|diff|tests|file|result|tool_result)\b[^>]*\b"
     r"(?:path|query|symbol|file|max_results|line)\s*=",
     re.IGNORECASE,

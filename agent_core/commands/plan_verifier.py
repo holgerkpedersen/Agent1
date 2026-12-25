@@ -335,7 +335,7 @@ _JSON_ENVELOPE_KEYS = ("filename", "start_line", "total_lines", "truncated", "ty
 #: Pseudo-tool XML a weak model writes INSTEAD of producing the document
 #: (same shape as ``speculate_cmd._FAKE_TOOL_XML_RE``).
 _FABRICATED_XML_RE = re.compile(
-    r"<\s*/?\s*(?:definitions|references|search|web_search|read|read_skill|"
+    r"<\s*/?\s*(?:definitions|references|search|web_search|arxiv|read|read_skill|"
     r"list_files|diff|tests|file|result|tool_result)\b[^>]*\b"
     r"(?:path|query|symbol|file|max_results|line)\s*=",
     re.IGNORECASE,

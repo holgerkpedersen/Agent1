@@ -256,6 +256,7 @@ from agent_core.handlers.nlp_tools import (
     _nlp_tests,
     _nlp_analyze,
     _nlp_web_search,
+    _nlp_arxiv,
     _nlp_get_current_datetime,
     _nlp_hue_control,
     _get_plan_state,
@@ -1065,6 +1066,9 @@ class AgentCore:
 
     async def _nlp_web_search(self, args: dict[str, Any]) -> str:
         return await _nlp_web_search(self, args)
+
+    async def _nlp_arxiv(self, args: dict[str, Any]) -> str:
+        return await _nlp_arxiv(self, args)
 
     async def _nlp_get_current_datetime(self, args: dict[str, Any]) -> str:
         return await _nlp_get_current_datetime(self, args)
@@ -2037,6 +2041,7 @@ __all__ = (
     "_nlp_tests",
     "_nlp_tool_handlers",
     "_nlp_web_search",
+    "_nlp_arxiv",
     "_nlp_write",
     "_normalize_path",
     "_note_effect",

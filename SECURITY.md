@@ -83,6 +83,9 @@ Agent1 is a powerful tool with elevated capabilities. Be aware of these inherent
 
 - LLM calls go to configured providers (LM Studio, opencode, OpenRouter, or llama.cpp).
 - The `web_search` tool (when enabled) makes external HTTP requests.
+- The `arxiv` tool makes external HTTP requests to two hard-coded hosts only
+  (`export.arxiv.org` for the API, `arxiv.org` for HTML/PDF) and returns
+  `[UNTRUSTED WEB CONTENT]`-marked text.
 - Network requests use `httpx` with configurable timeouts (`HTTP_TIMEOUT_CONNECT`, `HTTP_TIMEOUT_READ` in `.env`).
 
 ### Memory and Persistence

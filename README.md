@@ -253,7 +253,7 @@ Switch to plan mode to prevent any file modifications while exploring a codebase
 
 ```
 > mode plan
-Plan mode — read-only tools active (search, read, list_files, diff, web_search)
+Plan mode — read-only tools active (search, read, list_files, diff, web_search, arxiv)
 
 > How would you add retry logic to the provider?
   [tool] search(query="retry")

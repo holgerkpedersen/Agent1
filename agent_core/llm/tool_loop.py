@@ -140,6 +140,7 @@ except Exception:  # pragma: no cover - import isolation fallback
             "list_files",
             "diff",
             "web_search",
+            "arxiv",
             "definitions",
             "references",
             "delegate",
@@ -2741,6 +2742,10 @@ def _normal_action_phrase(tool_name: str, args: dict[str, Any]) -> str:
         return f"fixing {_short_arg(target)}" if target else "fixing a file"
     if tool_name == "web_search":
         return f"searching the web for \"{_quoted_arg(args.get('query'))}\""
+    if tool_name == "arxiv":
+        if str(args.get("mode") or "").strip().lower() == "read":
+            return f"reading arXiv paper {_quoted_arg(args.get('id'), 40)}"
+        return f"searching arXiv for \"{_quoted_arg(args.get('query'))}\""
     if tool_name == "delegate":
         return f"delegating: {_quoted_arg(args.get('task') or args.get('prompt'), 60)}"
     if tool_name == "get_current_datetime":
@@ -2766,6 +2771,9 @@ def _normal_subject(tool_name: str, args: dict[str, Any]) -> str:
         return f"\"{_quoted_arg(args.get('symbol'), 40)}\""
     if tool_name == "web_search":
         return f"\"{_quoted_arg(args.get('query'), 40)}\""
+    if tool_name == "arxiv":
+        subject = args.get("query") or args.get("id") or "a paper"
+        return f"\"{_quoted_arg(subject, 40)}\""
     if tool_name in ("run", "tests"):
         return "the command"
     return "this step"

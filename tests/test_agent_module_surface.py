@@ -171,6 +171,7 @@ EXPECTED_IMPORTED = frozenset(
         "_mutating_files_this_turn",
         "_note_effect",
         "_nlp_analyze",
+        "_nlp_arxiv",
         "_nlp_create_subagent",
         "_nlp_definitions",
         "_nlp_delegate",

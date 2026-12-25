@@ -610,6 +610,7 @@ def _nlp_tool_handlers(agent: "Agent") -> dict[str, NlpToolHandler]:
             "speculate": lambda a: _nlp_speculate(agent, a),
             "tests": lambda a: _nlp_tests(agent, a),
             "web_search": lambda a: _nlp_web_search(agent, a),
+            "arxiv": lambda a: _nlp_arxiv(agent, a),
             "write": lambda a: _nlp_write(agent, a),
             "delegate": lambda a: _nlp_delegate(agent, a),
             "delegate_batch": lambda a: _nlp_delegate_batch(agent, a),
@@ -1662,6 +1663,47 @@ async def _nlp_analyze(agent: "Agent", args: dict[str, Any]) -> str:
         )
     except Exception as e:
         return f"Analyze error: {e}"
+
+
+async def _nlp_arxiv(agent: "Agent", args: dict[str, Any]) -> str:
+    """arXiv search/read (arxiv.org only); results are UNTRUSTED content."""
+    mode = str(args.get("mode", "")).strip().lower()
+    if mode not in ("search", "read"):
+        return "Error: arxiv requires mode='search' or mode='read'."
+    try:
+        from agent_core.tools.arxiv import (
+            MAX_PAGE_LINES,
+            MAX_RESULTS_LIMIT,
+            ArxivError,
+            format_results,
+            read_paper,
+            sanitize_query,
+            search_arxiv,
+        )
+
+        if mode == "search":
+            query = str(args.get("query", "")).strip()
+            if not sanitize_query(query):
+                return "Error: arxiv mode='search' requires a query."
+            max_results = max(
+                1, min(int(args.get("max_results") or 5), MAX_RESULTS_LIMIT)
+            )
+            return format_results(query, search_arxiv(query, max_results))
+        paper_id = str(args.get("id", "")).strip()
+        if not paper_id:
+            return "Error: arxiv mode='read' requires an id."
+        offset = max(1, int(args.get("offset") or 1))
+        limit = max(1, min(int(args.get("limit") or 200), MAX_PAGE_LINES))
+        return read_paper(
+            paper_id,
+            offset=offset,
+            limit=limit,
+            workspace=_effective_ws_dir(agent),
+        )
+    except ArxivError as e:
+        return f"arXiv error: {e}"
+    except Exception as e:  # network, parsing, bad int — report, never raise
+        return f"arXiv error: {e}"
 
 
 async def _nlp_web_search(agent: "Agent", args: dict[str, Any]) -> str:

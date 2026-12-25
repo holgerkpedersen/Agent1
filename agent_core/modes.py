@@ -48,6 +48,7 @@ PLAN_MODE_TOOLS: frozenset[str] = frozenset(
         "list_files",
         "diff",
         "web_search",
+        "arxiv",
         "definitions",
         "references",
         # ``jev_decide`` is a pure reader — it asks the dedicated small Jev model a

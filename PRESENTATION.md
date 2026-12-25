@@ -72,7 +72,7 @@ Most agent demos stop at "the LLM called a tool." Agent1 is built around what ha
 │            │  ToolDispatcher ── 12 handlers on the Agent  │  │
 │            │  read · write · edit · search · list_files   │  │
 │            │  run · git · diff · tests · fix · analyze    │  │
-│            │  web_search                                  │  │
+│            │  web_search · arxiv                          │  │
 │            └──────────────────────┬───────────────────────┘  │
 └───────────────────────────────────┼──────────────────────────┘
                                     │

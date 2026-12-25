@@ -115,7 +115,7 @@ is being extended to audit its own file effects (self-improvement).
   speculative branches run on the thread pool, each carrying the agent's LIVE
   system prompt (`_chat_history[0]` after `_refresh_system_message`) and a
   bounded READ-ONLY tool loop (`_BRANCH_TOOLS` = search/read/list_files/
-  definitions/references/web_search; any other name is refused BEFORE the
+  definitions/references/web_search/arxiv; any other name is refused BEFORE the
   executor, so parallel branches cannot mutate) to ground its answer; a judge
   LLM scores each and `ProbabilisticOrchestrator.run_speculative` COMMITs the
   best at `--threshold` or REFUSEs. Branch-dispatch timeout default 300s.
@@ -683,7 +683,7 @@ incrementally as its capability grows — human stays in control.
   `agent_core/modes.py` defines `build` (default) and `plan` (read-only
   research) session modes; the `mode` REPL command switches them. In plan
   mode the NLP tool loop only offers the verified read-only tools
-  (`search`, `read`, `list_files`, `diff`, `web_search`) — mutating schemas
+  (`search`, `read`, `list_files`, `diff`, `web_search`, `arxiv`) — mutating schemas
   are filtered out of the LLM toolset AND rejected at `_execute_tool_call`
   (the choke point shared by `chat_nlp` and `multillm`), so no file changes.
   A system-prompt suffix + per-turn note steer the model to end with a plan

@@ -174,7 +174,7 @@ ROLES: dict[str, SubagentRole] = {
             name="researcher",
             title="Researcher",
             mode=MODE_PLAN,
-            tools_allowed=frozenset({"web_search", "read"}),
+            tools_allowed=frozenset({"web_search", "arxiv", "read"}),
             read_only=True,
             system_prompt=(
                 "You are the Researcher subagent. Answer questions about EXTERNAL "

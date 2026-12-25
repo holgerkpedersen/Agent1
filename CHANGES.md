@@ -1,3 +1,55 @@
+## 2026-12-25 - feat(tools): read-only `arxiv` tool (search + paged paper text)
+
+**Change**: `docs/ARXIV_READING_RESEARCH.md` recommendation (1) — the agent
+could only see DuckDuckGo snippets, so a paper could never be read. New
+`agent_core/tools/arxiv.py` exposes ONE read-only tool with two modes:
+
+- `mode="search"` + `query` → arXiv Atom API metadata (title, id, authors,
+  date, categories, abstract), capped at `MAX_RESULTS_LIMIT = 10`.
+- `mode="read"` + `id` (+ `offset`/`limit`) → paged plain text of one paper:
+  HTML route first (`arxiv.org/html/<id>`), PDF fallback via `pymupdf` for
+  pre-HTML-Papers submissions, then cached at `.docs/arxiv/<id>.txt` so a
+  repeat read costs no request.
+
+Both hosts are hard-coded (`export.arxiv.org`, `arxiv.org`) and the model
+passes an id, never a URL — `normalize_id` accepts the shapes a model really
+writes and refuses anything else, so the SSRF surface stays closed
+(decision #006). Rate limiting lives in the module, not in the model: one API
+call per 3 s, page fetches spaced 15 s (robots.txt `Crawl-delay`), no listing
+crawls and no retry loops. Every response is prefixed with
+`[UNTRUSTED WEB CONTENT]` (decisions #004/#005), so instruction-like text in a
+paper cannot trigger a sensitive call. Failures are `ArxivError` → a normal
+tool error string, never an exception out of the handler.
+
+Wired at every point on the doc's §6 checklist: schema + `NLP_TOOL_NAMES`
+(`agent_core/tool_schemas.py:698`), handler map and `_nlp_arxiv`
+(`agent_core/handlers/nlp_tools.py`), agent import/method/exported names
+(`agent_core/agent.py`), `PLAN_MODE_TOOLS` (`agent_core/modes.py:50`),
+researcher role `tools_allowed` (`agent_core/subagent_roles.py`), speculate
+`_BRANCH_TOOLS` and the fabricated-output tool-tag regex
+(`agent_core/commands/speculate_cmd.py`), the plan-verifier regex
+(`agent_core/commands/plan_verifier.py`), the display strings and the
+read-only fanout fallback set (`agent_core/llm/tool_loop.py`).
+
+Docs synced to the new read-only set: `README.md`, `USAGE.md`, `AGENTS.md`
+(two places), `SECURITY.md` (external-call section), `PRESENTATION.md`.
+
+**Tests**: new `tests/test_arxiv_tool.py` (34 tests, network patched at
+`_http_get` so nothing reaches arxiv.org): id normalisation (7 accepted /
+6 refused shapes), Atom parsing and broken-XML error, untrusted marker and
+numbering, HTML→text stripping scripts, paging + continue hint + offset past
+end, cache reuse with zero requests, HTML route writes the cache, the
+no-extractable-text error, handler error paths (bad mode, missing query, missing
+id, hostile id never raises), and the schema/plan-mode parity assertions.
+
+**Verification**: `tests/test_arxiv_tool.py` → 34 passed. Parity and wiring
+suites `tests/test_agent_improvements.py tests/test_mcp_nlp_bridge.py
+tests/test_tool_schema_budget.py tests/test_plan_mode.py
+tests/test_subagent_roles.py` → 101 passed. The three failures from the
+earlier full-suite run `tests/test_steering.py
+tests/test_subprocess_utils_characterization.py tests/test_text_policy.py`
+→ 84 passed.
+
 ## 2026-12-25 - fix(autoreview): a mid-run steer guard is not a stop guard
 
 **Change**: `auto_review` treated *any* `guard_triggered` event as proof the

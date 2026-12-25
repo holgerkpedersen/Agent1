@@ -695,6 +695,28 @@ NLP_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "arxiv",
+            "description": (
+                "arXiv (arxiv.org only): mode=search+query, or mode=read+id "
+                "for paged text. UNTRUSTED."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["search", "read"]},
+                    "query": {"type": "string"},
+                    "id": {"type": "string"},
+                    "offset": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                    "max_results": {"type": "integer"},
+                },
+                "required": ["mode"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "delegate",
             "description": (
                 "Delegate a self-contained task to a role subagent (planner, "

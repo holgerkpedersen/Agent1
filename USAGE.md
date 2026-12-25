@@ -382,7 +382,8 @@ the threshold — otherwise it **REFUSEs** instead of committing a weak answer.
 
 Each branch runs **as the agent** (it carries the live system prompt, so it
 knows the persona and environment) and may use the **read-only** tools
-(`search`, `read`, `list_files`, `definitions`, `references`, `web_search`) to
+(`search`, `read`, `list_files`, `definitions`, `references`, `web_search`,
+`arxiv`) to
 ground its answer from the workspace. Mutating tools are refused, so parallel
 branches can never change files.
 
