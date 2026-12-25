@@ -1,3 +1,54 @@
+## 2026-12-25 - feat: five measured improvements from the runtime corpus
+
+**Change**: `docs/RUNTIME_CORPUS_RESEARCH.md` pointed at five defects in the
+workspace's own artifacts (5,253 trace files, 1,543 `turn/quality` events, 571
+decisions). All five are now fixed:
+
+- **Compaction thrashing (Finding 1).** `in_loop_compact` fired 52,998 times
+  against 2,726 of every other guard combined, because the trigger and the
+  compact target were the same bound (`compact_max_messages`). The target is
+  now a low-water mark, half the trigger (`compact_target_messages`,
+  `compact_target_chars`, `agent_core/llm/tool_loop.py:1131`), so one tool
+  exchange cannot re-cross the bound on the next iteration. The seam moved to
+  the new pure module `agent_core/llm/in_loop_compaction.py` (454 lines);
+  `agent_core/llm/tool_loop.py` re-exports every name, so the historical
+  import surface is unchanged.
+- **Interrupted-run metric undercount (Finding 2).** The audit required
+  `len(graph.steps) >= 3`, so 406 of 541 interrupted traces were invisible
+  (303 stop at `task_begin`). `scripts/audit_invariants.py:118` now counts a
+  trace without `loop_end` from step 1 and also reports how many stopped
+  before step 3 (`5256 trace(s), 541 interrupted (no loop_end; 374 of them
+  stopped before step 3)`).
+- **Repeated `stuck` guard notes (Finding 3).** `_last_guard_note`
+  (`agent_core/llm/tool_loop.py:639`, emitted at :1607 and :1641) suppresses
+  an identical consecutive stuck note at both the duplicate-call and
+  same-result sites.
+- **Zero-quality turns were untriageable (Finding 4).** 172 `turn/quality`
+  events score exactly 0.0 with nothing to explain them.
+  `agent_core/run_utils.py:379` gains `last_quality_reason()` and
+  `agent_core/monitoring/metrics_file.py:46` `append_event(...,
+  reason=...)`; `agent_core/turn_loop.py:732` stamps the tag only when the
+  score is 0.0, so non-zero events are byte-identical.
+- **Stale `meta_warnings` bookkeeping (Finding 5).**
+  `agent_core/decisions.py:1182` adds `revalidate_meta_warnings(ws,
+  apply=...)`, surfaced as `decide revalidate [--apply]`
+  (`agent_core/commands/decide_cmd.py:144`): read-only by default, `--apply`
+  rewrites only the `meta_warnings` of decisions whose warnings cleared.
+
+**Tests**: new `tests/test_audit_trace_health.py` (interrupted metric from
+step 1 plus the before-step-3 count), `TestCompactionLowWaterMark` in
+`tests/test_loop_compaction.py` (a compaction leaves headroom below the
+trigger), and coverage for `revalidate_meta_warnings` /
+`decide revalidate` in `tests/test_decisions_review.py` and
+`tests/test_decide_cmd_subcommands.py`.
+
+**Verification**: `tests/test_audit_trace_health.py tests/test_loop_compaction.py
+tests/test_decisions_review.py tests/test_decision_paths.py
+tests/test_learning_wiring.py tests/test_decide_cmd_subcommands.py
+tests/test_habits.py` → 181 passed; `tests/test_tool_loop_nlp.py` → 113
+passed; `python scripts/audit_invariants.py` → `OK (warnings are
+informational)`.
+
 ## 2026-12-25 - feat(tools): read-only `arxiv` tool (search + paged paper text)
 
 **Change**: `docs/ARXIV_READING_RESEARCH.md` recommendation (1) — the agent
