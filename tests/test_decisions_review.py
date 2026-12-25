@@ -7,6 +7,8 @@ from agent_core.decisions import (
     find_open_contradictions,
     find_meta_warnings,
     ledger_health,
+    load_decisions,
+    revalidate_meta_warnings,
 )
 
 
@@ -364,3 +366,140 @@ def test_escape_paths_still_dropped_when_keeping_missing(tmp_path):
         tmp_path, ["../outside.py", "gone.py"], keep_missing=True
     )
     assert out == ["gone.py"]
+
+
+# ── revalidate_meta_warnings ───────────────────────────────────────────────
+
+
+#: The shared negative-existence-claim warning text used by these cases.
+_NEG_CLAIM_WARNING = (
+    "Negative existence claim without a file reference — cannot be verified."
+)
+
+
+def _warned(decision_id: str, warnings: list[str], **extra) -> dict:
+    rec = _record(decision_id, [])
+    rec["meta_warnings"] = warnings
+    rec.update(extra)
+    return rec
+
+
+def test_revalidate_clears_repeat_warning_when_token_is_grounded(tmp_path):
+    """A token found in workspace source grounds the claim: cleared."""
+    (tmp_path / "plan_proposed.md").write_text("x", encoding="utf-8")
+    _store(
+        tmp_path,
+        [_warned("080", ["Repeats unverified claim reference: plan_proposed.md"])],
+    )
+
+    result = revalidate_meta_warnings(tmp_path)
+
+    assert result["warnings_before"] == 1
+    assert result["warnings_after"] == 0
+    assert result["changes"][0]["cleared"] == [
+        "Repeats unverified claim reference: plan_proposed.md"
+    ]
+    assert result["applied"] is False
+    # read-only: the ledger still carries the warning
+    stored = load_decisions(tmp_path)
+    assert stored[0]["meta_warnings"] == [
+        "Repeats unverified claim reference: plan_proposed.md"
+    ]
+
+
+def test_revalidate_keeps_repeat_warning_for_ungrounded_token(tmp_path):
+    """A token that is nowhere in the workspace keeps its warning."""
+    _store(tmp_path, [_warned("001", ["Repeats unverified claim reference: ghost.py"])])
+
+    result = revalidate_meta_warnings(tmp_path)
+
+    assert result["warnings_before"] == 1
+    assert result["warnings_after"] == 1
+    assert result["changes"] == []
+
+
+def test_revalidate_grounds_stdlib_errno_constant(tmp_path):
+    """``errno.EXDEV`` is a real POSIX constant, not an invented symbol."""
+    _store(tmp_path, [_warned("106", ["Repeats unverified claim reference: EXDEV"])])
+
+    result = revalidate_meta_warnings(tmp_path)
+
+    assert [c["id"] for c in result["changes"]] == ["106"]
+
+
+def test_revalidate_apply_drops_only_the_cleared_warning(tmp_path):
+    """--apply keeps a warning that is still true (missing affected file)."""
+    (tmp_path / "decisions.json").write_text("{}", encoding="utf-8")
+    _store(
+        tmp_path,
+        [
+            _warned(
+                "084",
+                [
+                    "Affected file does not exist in workspace: .plans.json",
+                    "Repeats unverified claim reference: decisions.json",
+                ],
+            )
+        ],
+    )
+
+    result = revalidate_meta_warnings(tmp_path, apply=True)
+
+    assert result["applied"] is True
+    assert result["warnings_after"] == 1
+    stored = load_decisions(tmp_path)
+    assert stored[0]["meta_warnings"] == [
+        "Affected file does not exist in workspace: .plans.json"
+    ]
+
+
+def test_revalidate_apply_removes_meta_warnings_key_when_all_clear(tmp_path):
+    """An emptied list is dropped, so the record keeps its original shape."""
+    (tmp_path / "decisions.json").write_text("{}", encoding="utf-8")
+    _store(
+        tmp_path,
+        [_warned("083", ["Repeats unverified claim reference: decisions.json"])],
+    )
+
+    revalidate_meta_warnings(tmp_path, apply=True)
+
+    stored = load_decisions(tmp_path)
+    assert "meta_warnings" not in stored[0]
+    assert stored[0]["affected_files"] == []
+
+
+def test_revalidate_clears_negative_claim_once_text_is_verifiable(tmp_path):
+    """A negative coverage claim only stands while the text still makes one."""
+    _store(
+        tmp_path,
+        [
+            _warned(
+                "105",
+                [_NEG_CLAIM_WARNING],
+                context="no test-coverage thresholds were defined",
+            ),
+            _warned(
+                "107",
+                [_NEG_CLAIM_WARNING],
+                context="no tests for this module",
+            ),
+        ],
+    )
+
+    result = revalidate_meta_warnings(tmp_path)
+
+    # 105's text uses a hyphenated compound (not a claim); 107's is a real claim.
+    cleared_ids = [c["id"] for c in result["changes"]]
+    assert cleared_ids == ["105"]
+    assert result["warnings_after"] == 1
+
+
+def test_revalidate_keeps_unknown_warning_shape(tmp_path):
+    """Only the four known shapes are re-checked; others are never dropped."""
+    _store(tmp_path, [_warned("001", ["Some hand-written warning"])])
+
+    result = revalidate_meta_warnings(tmp_path)
+
+    assert result["changes"] == []
+    assert result["warnings_after"] == 1
+

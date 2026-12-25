@@ -319,7 +319,7 @@ def test_finish_turn_writes_turn_log_and_experience_row(
     monkeypatch.setattr(
         metrics_file,
         "append_event",
-        lambda kind, name, value: quality_events.append((kind, name, value)),
+        lambda kind, name, value, **kwargs: quality_events.append((kind, name, value)),
     )
 
     bot._chat_history = [_u("make it work"), {"role": "assistant", "content": "done."}]

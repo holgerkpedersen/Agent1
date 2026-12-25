@@ -43,7 +43,13 @@ def default_events_path() -> Path:
     return Path(__file__).resolve().parent.parent.parent / EVENTS_FILENAME
 
 
-def append_event(kind: str, name: str, value: float) -> None:
+def append_event(
+    kind: str,
+    name: str,
+    value: float,
+    *,
+    reason: str | None = None,
+) -> None:
     """Best-effort append of one metric event line. Never raises.
 
     Args:
@@ -51,13 +57,23 @@ def append_event(kind: str, name: str, value: float) -> None:
             (``value`` is the sample).
         name: Metric name as written to the collector.
         value: Delta/sample associated with the write.
+        reason: Optional short triage tag stored next to the sample.  Only
+            written when given, so existing readers of three-key lines keep
+            working; a zero-valued sample uses it to explain itself
+            (research Finding 4: 172 ``turn/quality`` events score exactly
+            0.0 and cannot be triaged from the aggregate alone).
     """
     try:
         path = default_events_path()
-        line = (
-            json.dumps({"kind": kind, "name": name, "value": value, "pid": os.getpid()})
-            + "\n"
-        )
+        record: Dict[str, Any] = {
+            "kind": kind,
+            "name": name,
+            "value": value,
+            "pid": os.getpid(),
+        }
+        if reason:
+            record["reason"] = reason
+        line = json.dumps(record) + "\n"
         with open(path, "a", encoding="utf-8") as f:
             f.write(line)
         # Bound the file: trim to the newest EVENTS_MAX_LINES once it grows

@@ -726,3 +726,47 @@ class _TraceSink:
 
     def emit(self, record):
         self.events.append(record)
+
+
+class TestCompactionLowWaterMark:
+    """Research Finding 1: a compaction aims at HALF the trigger bound.
+
+    Compacting down TO the trigger bound let the very next tool exchange
+    re-cross it, so one run compacted up to 150 times (52,998
+    ``in_loop_compact`` guard events over 5,253 traces; traces that compact
+    average 51 iterations against 8 for traces that never do).  Each
+    compaction must therefore leave headroom, not land on the bound.
+    """
+
+    def test_each_compaction_leaves_headroom_below_the_trigger(self):
+        script = [("read", {"path": f"f{i}.py"}) for i in range(20)]
+        script.append("Final answer after many calls.")
+        fake = _ScriptedLLM(script)
+        sink = _TraceSink()
+
+        async def execute_tool(name, args):
+            return "ok"
+
+        runner = ToolLoopRunner(
+            max_iterations=30,
+            in_loop_compact=True,
+            compact_strategy="note",
+            compact_max_messages=6,
+            trace=sink,
+        )
+        final_text, _messages = _loop_runner_sync(runner, fake, execute_tool)
+
+        assert final_text == "Final answer after many calls."
+        guards = [
+            e
+            for e in sink.events
+            if e.get("kind") == "guard_triggered" and e.get("guard") == GUARD_COMPACT
+        ]
+        assert guards, "the run must have compacted"
+        # The kept list lands at the low-water mark (half the bound, plus at
+        # most the single stripable note) - NEVER back at the trigger bound.
+        for guard in guards:
+            assert guard["kept"] <= runner.compact_max_messages // 2 + 1, guard
+        # Headroom per compaction means the run compacts far less often than
+        # once per exchange (the old behaviour re-crossed on the next call).
+        assert len(guards) < 20, len(guards)

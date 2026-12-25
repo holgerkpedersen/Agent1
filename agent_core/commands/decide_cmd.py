@@ -40,6 +40,7 @@ from agent_core.decisions import (
     ledger_health,
     load_decisions,
     resolve_contradictions,
+    revalidate_meta_warnings,
     save_decisions,
 )
 
@@ -79,6 +80,12 @@ _DECIDE_HELP = """decide \
       Health check on the ledger: stale affected_files, open
       contradictions, meta_warnings (unverified claims).  --strict exits
       non-zero when stale or open-contradiction issues are found.
+
+  decide revalidate [--apply]
+      Re-check stored meta_warnings against the workspace as it is now and
+      list the ones that no longer apply (their claim is grounded, the file
+      exists, the contradicted tests are gone).  Read-only by default;
+      --apply rewrites only the meta_warnings of the decisions that changed.
 
   decide set-status <id> <status>
       Change a decision's status (active/superseded/archived)
@@ -134,6 +141,8 @@ class DecideCommand(Command):
             return await self._cmd_extract(args[1:], agent)
         elif sub == "review":
             return await self._cmd_review(args[1:], agent)
+        elif sub == "revalidate":
+            return await self._cmd_revalidate(args[1:], agent)
         elif sub == "set-status":
             return await self._cmd_set_status(args[1:], agent)
         elif sub == "categories":
@@ -531,6 +540,46 @@ class DecideCommand(Command):
                 "\nTip: `decide show <id>` for details; "
                 "`decide resolve <id1> <id2>` for open contradictions."
             )
+        return True
+
+    # ── revalidate ─────────────────────────────────────────────────────────
+
+    async def _cmd_revalidate(self, args: list[str], agent: "Agent") -> bool:
+        """Re-check stored meta_warnings against the workspace as it is now.
+
+        A meta-warning is frozen when the decision is recorded, so a claim
+        that could not be verified then may be grounded by later code.  The
+        listing is read-only; ``--apply`` rewrites only the ``meta_warnings``
+        of the decisions whose warnings actually cleared.
+        """
+        apply = "--apply" in args
+        ws = str(Path(agent.workspace).resolve())
+        result = revalidate_meta_warnings(ws, apply=apply)
+        changes = result["changes"]
+
+        if not changes:
+            print(
+                f"All {result['warnings_before']} meta_warning(s) "
+                "still apply to the workspace."
+            )
+            return True
+
+        print(
+            f"{len(changes)} decision(s) carry "
+            f"{sum(len(c['cleared']) for c in changes)} meta_warning(s) that "
+            "no longer apply:"
+        )
+        for change in changes:
+            print(f"  #{change['id']}  {change['title']}")
+            for warning in change["cleared"]:
+                print(f"         cleared: {warning}")
+            for warning in change["kept"]:
+                print(f"         kept:    {warning}")
+
+        if apply:
+            print(f"\nApplied: {result['warnings_after']} meta_warning(s) remain.")
+        else:
+            print("\n--apply to drop the cleared warnings from the ledger.")
         return True
 
     # ── set-status ──────────────────────────────────────────────────────────

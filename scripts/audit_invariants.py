@@ -103,13 +103,22 @@ def _trace_health() -> tuple[int, int, str | None]:
 
     traces = collect_traces(traces_dir)
     interrupted = 0
+    interrupted_short = 0
     for path in traces:
         try:
             graph = compile_trace(path)
         except TraceValidationError:
             continue
-        if not graph.has_loop_end() and len(graph.steps) >= 3:
+        # Any trace without a ``loop_end`` was interrupted, however early it
+        # stopped.  The old ``len(graph.steps) >= 3`` filter hid 406 of 541
+        # interrupted traces (303 stop at task_begin, 123 at step_start, 83 at
+        # tool_call, 29 at guard_triggered), so the reported ratio under-counted
+        # the real one by roughly 3x.  A trace with no steps at all is a stub,
+        # not a run, and stays out.
+        if not graph.has_loop_end() and len(graph.steps) > 0:
             interrupted += 1
+            if len(graph.steps) < 3:
+                interrupted_short += 1
     summary_path = ROOT / "reports" / "harnessfix" / "summary.json"
     verdict = None
     if summary_path.is_file():
@@ -119,7 +128,7 @@ def _trace_health() -> tuple[int, int, str | None]:
             )
         except (OSError, json.JSONDecodeError):
             verdict = None
-    return len(traces), interrupted, verdict
+    return len(traces), interrupted, verdict, interrupted_short
 
 
 def main() -> int:
@@ -161,10 +170,11 @@ def main() -> int:
             f"(invariant 5): {', '.join(phantoms[:5])}"
         )
 
-    n_traces, n_interrupted, verdict = _trace_health()
+    n_traces, n_interrupted, verdict, n_short = _trace_health()
     warnings.append(
         f"trace corpus: {n_traces} trace(s), {n_interrupted} interrupted "
-        f"(no loop_end); last loop verdict: {verdict}"
+        f"(no loop_end; {n_short} of them stopped before step 3); "
+        f"last loop verdict: {verdict}"
     )
 
     if not (ROOT / "backups").is_dir():

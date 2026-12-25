@@ -32,6 +32,7 @@ from agent_core.modes import filter_tool_schemas
 from agent_core.run_utils import (
     append_turn_log as _append_turn_log,
     final_answer_fallback as _final_answer_fallback,
+    last_quality_reason as _last_quality_reason,
     resolve_stream_fn as _resolve_stream_fn,
     turn_quality_score as _turn_quality_score,
 )
@@ -725,7 +726,14 @@ def _finish_turn(
         if _quality is not None:
             from agent_core.monitoring.metrics_file import append_event
 
-            append_event("turn", "quality", float(_quality))
+            # Research Finding 4: a 0.0 score is a distinct failure mode, not
+            # a low gradient — carry its triage tag so the 172 zero-quality
+            # events can be explained without replaying the traces.
+            _reason = _last_quality_reason() if _quality == 0.0 else None
+            if _reason:
+                append_event("turn", "quality", float(_quality), reason=_reason)
+            else:
+                append_event("turn", "quality", float(_quality))
     except Exception:
         logger.debug("Turn-outcome hooks failed (no-op)", exc_info=True)
     # Phase 3 of the autonomous-decision plan: summarise what this turn decided

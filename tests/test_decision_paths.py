@@ -344,3 +344,17 @@ class TestExtractFromAnalysisPrompt:
         assert "Verification report" in captured["user"]
         assert "ghost" in captured["user"]
         assert "NEVER state that something does not exist" in captured["sys"]
+
+
+def test_negative_claim_ignores_hyphenated_test_coverage(tmp_path):
+    cand = [
+        {
+            "title": "Thresholds",
+            "context": "no test-coverage thresholds, no code-quality targets",
+        }
+    ]
+    annotate_candidates(cand, str(tmp_path))
+    assert "warnings" not in cand[0]
+    neg = [{"title": "Gap", "context": "no tests for this module"}]
+    annotate_candidates(neg, str(tmp_path))
+    assert any("Negative existence claim" in w for w in neg[0]["warnings"])

@@ -802,3 +802,85 @@ def test_improve_reports_analysis_failure_without_traceback(
     assert "Decision improvement analysis failed: ledger unreadable" in (
         capsys.readouterr().out
     )
+
+
+# ── revalidate ──────────────────────────────────────────────────────────
+
+
+def _meta_ledger(ws, records) -> None:
+    import json
+
+    (ws / ".decisions.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
+
+
+def _meta_record(decision_id: str, warnings: list[str]) -> dict:
+    return {
+        "id": decision_id,
+        "date": "2026-01-01T00:00:00+00:00",
+        "title": f"d{decision_id}",
+        "context": "",
+        "decision": "d",
+        "rationale": "",
+        "affected_files": [],
+        "contradictions": [],
+        "status": "active",
+        "meta_warnings": list(warnings),
+    }
+
+
+def test_revalidate_reports_cleared_warnings_without_writing(tmp_path, capsys):
+    (tmp_path / "plan_proposed.md").write_text("x", encoding="utf-8")
+    _meta_ledger(
+        tmp_path,
+        [_meta_record("080", ["Repeats unverified claim reference: plan_proposed.md"])],
+    )
+
+    assert _run(["revalidate"], _Agent(tmp_path)) is True
+
+    out = capsys.readouterr().out
+    assert "#080  d080" in out
+    assert "cleared: Repeats unverified claim reference: plan_proposed.md" in out
+    assert "--apply to drop the cleared warnings" in out
+    assert load_decisions(tmp_path)[0]["meta_warnings"] == [
+        "Repeats unverified claim reference: plan_proposed.md"
+    ]
+
+
+def test_revalidate_apply_drops_only_the_cleared_warning(tmp_path, capsys):
+    (tmp_path / "decisions.json").write_text("{}", encoding="utf-8")
+    _meta_ledger(
+        tmp_path,
+        [
+            _meta_record(
+                "084",
+                [
+                    "Affected file does not exist in workspace: .plans.json",
+                    "Repeats unverified claim reference: decisions.json",
+                ],
+            )
+        ],
+    )
+
+    assert _run(["revalidate", "--apply"], _Agent(tmp_path)) is True
+
+    out = capsys.readouterr().out
+    assert "kept:    Affected file does not exist in workspace: .plans.json" in out
+    assert "1 meta_warning(s) remain" in out
+    assert load_decisions(tmp_path)[0]["meta_warnings"] == [
+        "Affected file does not exist in workspace: .plans.json"
+    ]
+
+
+def test_revalidate_reports_when_nothing_cleared(tmp_path, capsys):
+    _meta_ledger(
+        tmp_path,
+        [_meta_record("001", ["Repeats unverified claim reference: ghost.py"])],
+    )
+
+    assert _run(["revalidate"], _Agent(tmp_path)) is True
+
+    out = capsys.readouterr().out
+    assert "still apply to the workspace" in out
+    assert load_decisions(tmp_path)[0]["meta_warnings"] == [
+        "Repeats unverified claim reference: ghost.py"
+    ]

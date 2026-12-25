@@ -326,7 +326,12 @@ def turn_quality_score(
     ``llm_error`` -> 0.0, mutated files -> 0.8, clean turn -> 0.7.
     Never raises; returns ``None`` only if the check itself fails
     (nothing is recorded then).
+
+    Sets :func:`last_quality_reason` so a 0.0 result carries its triage tag
+    to the caller that writes the shared metric event.
     """
+    global _LAST_QUALITY_REASON
+    _LAST_QUALITY_REASON = None
     try:
         from harnessfix.tracing import trace_enabled
 
@@ -346,18 +351,61 @@ def turn_quality_score(
                     if events:
                         break
             if llm_error:
+                _LAST_QUALITY_REASON = "llm_error"
                 return 0.0
             if events:
                 from harnessfix.evolution_metrics import score_run
 
-                return float(score_run(events))
+                score = float(score_run(events))
+                if score == 0.0:
+                    _LAST_QUALITY_REASON = _zero_reason(None, events)
+                return score
         if llm_error:
+            _LAST_QUALITY_REASON = "llm_error"
             return 0.0
         if mutated_files:
             return 0.8
         return 0.7
     except Exception:  # noqa: BLE001 - observability must not break turns
         return None
+
+
+#: Triage tag for the most recent :func:`turn_quality_score` call (research
+#: Finding 4: 172 ``turn/quality`` events score exactly 0.0, and the aggregate
+#: cannot say why).  ``None`` for any non-zero score.
+_LAST_QUALITY_REASON: str | None = None
+
+
+def last_quality_reason() -> str | None:
+    """Triage tag for the last :func:`turn_quality_score` result.
+
+    ``None`` unless that result was exactly 0.0.  Tags: ``llm_error`` (the
+    provider call failed), ``trace:error`` (the trace's ``loop_end`` outcome
+    was ``error``), ``trace:<outcome>:no_final_answer`` (a loop guard stopped
+    the run without a substantive answer), ``trace:interrupted`` (no
+    ``loop_end`` event), ``zero_quality`` (0.0 with no other evidence).
+    """
+    return _LAST_QUALITY_REASON
+
+
+def _zero_reason(
+    llm_error: str | None,
+    events: list[dict[str, Any]] | None,
+) -> str:
+    """Tag explaining a 0.0 quality score from the same inputs as the score."""
+    if llm_error:
+        return "llm_error"
+    if events:
+        outcome: str | None = None
+        for ev in events:
+            if ev.get("kind") == "loop_end":
+                outcome = str(ev.get("outcome", "completed"))
+        if outcome is None:
+            return "trace:interrupted"
+        if outcome == "error":
+            return "trace:error"
+        return f"trace:{outcome}:no_final_answer"
+    return "zero_quality"
 
 
 # ── Trace helpers ───────────────────────────────────────────────────────────

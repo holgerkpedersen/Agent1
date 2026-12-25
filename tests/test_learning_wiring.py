@@ -79,11 +79,11 @@ def _finish(bot, monkeypatch, tmp_path, *, final_text, llm_error, user_input):
     """Run the real _finish_turn with observability I/O pointed at tmp_path."""
     monkeypatch.setattr(constants, "TURN_LOG_PATH", str(tmp_path / "turn_log.jsonl"))
     quality_events: list = []
-    monkeypatch.setattr(
-        metrics_file,
-        "append_event",
-        lambda kind, name, value: quality_events.append((kind, name, value)),
-    )
+
+    def _capture(kind, name, value, **kwargs):
+        quality_events.append((kind, name, value, kwargs.get("reason")))
+
+    monkeypatch.setattr(metrics_file, "append_event", _capture)
     bot._last_user_input = user_input
     bot._turn_started_at = datetime.now()
     if not hasattr(bot, "_turn_start_index"):
@@ -308,7 +308,7 @@ def test_finish_turn_records_quality_event_with_tracing_disabled(
 
     assert any(
         kind == "turn" and name == "quality" and value == pytest.approx(0.7)
-        for kind, name, value in events
+        for kind, name, value, _reason in events
     ), f"expected a ('turn','quality',0.7) event with tracing off, got {events!r}"
 
 
@@ -592,5 +592,30 @@ def test_finish_turn_feeds_traced_quality_into_the_meta_policy(
     )
     assert sum(metrics._success_counts.values()) == 0
     assert any(
-        name == "quality" and value == pytest.approx(0.0) for _, name, value in events
+        name == "quality" and value == pytest.approx(0.0)
+        for _, name, value, _reason in events
     ), f"expected the trace score 0.0 as quality event, got {events!r}"
+    # Research Finding 4: a 0.0 quality sample must carry its triage tag so the
+    # zero-valued events in .metrics_events.jsonl can be explained without
+    # replaying the trace.  This turn's trace ended on a loop guard.
+    assert [
+        reason for _, name, value, reason in events if name == "quality"
+    ] == ["trace:no_progress:no_final_answer"], (
+        f"expected the zero-quality event to carry its triage reason, got {events!r}"
+    )
+
+
+def test_zero_quality_reason_tags_cover_each_failure_mode() -> None:
+    """The triage tag names WHY a turn scored 0.0 (research Finding 4)."""
+    from agent_core.run_utils import last_quality_reason
+    from agent_core.run_utils import turn_quality_score
+
+    # A provider error is its own tag, not a low gradient.
+    assert turn_quality_score("boom", []) == pytest.approx(0.0)
+    assert last_quality_reason() == "llm_error"
+
+    # A non-zero score carries no tag at all (the aggregate is enough).
+    assert turn_quality_score(None, ["src/x.py"]) == pytest.approx(0.8)
+    assert last_quality_reason() is None
+    assert turn_quality_score(None, []) == pytest.approx(0.7)
+    assert last_quality_reason() is None

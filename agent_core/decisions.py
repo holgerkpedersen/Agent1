@@ -10,6 +10,7 @@ Integration points:
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import os
@@ -161,7 +162,8 @@ CATEGORIES = {
 #: Negative-existence phrasings ("no test coverage for X", "untested", ...) —
 #: used by :func:`annotate_candidates` to mechanically check coverage claims.
 _NEGATIVE_CLAIM_RE = re.compile(
-    r"(?i)no\s+(?:real\s+|actual\s+|unit\s+)?(?:tests?|coverage|test\s+coverage)"
+    r"(?i)no\s+(?:real\s+|actual\s+|unit\s+)?(?:test\s+coverage|tests?|coverage)"
+    r"(?![\w-])"
     r"|(?:untested|lacks?\s+(?:tests?|coverage|test\s+coverage)|missing\s+(?:tests?|coverage))"
 )
 _MODULE_REF_RE = re.compile(r"(?<![\w/])([\w./-]+\.py)(?![A-Za-z0-9_])")
@@ -180,6 +182,25 @@ _SKIP_DIRS = {
 
 def _decision_path(workspace: str | Path) -> Path:
     return Path(workspace) / _DECISIONS_FILE
+
+
+def _load_raw_decisions(workspace: str | Path) -> list[dict[str, Any]]:
+    """The stored records exactly as written, with no field normalisation.
+
+    :func:`load_decisions` fills in defaults and re-canonicalises
+    ``affected_files``; a read-modify-write path that only wants to change one
+    field (``revalidate_meta_warnings``) must not rewrite every other record.
+    """
+    fp = _decision_path(workspace)
+    if not fp.exists():
+        return []
+    try:
+        parsed = json.loads(fp.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [d for d in parsed if isinstance(d, dict)]
 
 
 def _canonical_rel(workspace: str | Path, path: str) -> str | None:
@@ -1019,6 +1040,229 @@ def find_meta_warnings(
             d["_meta_warnings"] = list(warnings)
             flagged.append(d)
     return flagged
+
+
+# ── Meta-warning revalidation ─────────────────────────────────────────────
+
+_GROUNDING_SUFFIXES = (
+    ".py",
+    ".md",
+    ".txt",
+    ".json",
+    ".toml",
+    ".cfg",
+    ".ini",
+    ".yml",
+    ".yaml",
+)
+_GROUNDING_MAX_BYTES = 1024 * 1024
+_STDLIB_CONST_MODULES = ("errno", "os", "stat", "signal", "socket")
+
+_REPEAT_PREFIX = "Repeats unverified claim reference: "
+_MISSING_FILE_PREFIX = "Affected file does not exist in workspace: "
+_CONTRADICTED_PREFIX = "Contradicted by workspace: tests found for "
+_NEGATIVE_NO_REF_PREFIX = "Negative existence claim without a file reference"
+
+
+def _is_stdlib_constant(token: str) -> bool:
+    """True when *token* names a constant of a common stdlib module."""
+    if not token.isidentifier() or not token.isupper():
+        return False
+    for name in _STDLIB_CONST_MODULES:
+        try:
+            mod = importlib.import_module(name)
+        except ImportError:  # pragma: no cover — platform without the module
+            continue
+        if hasattr(mod, token):
+            return True
+    return False
+
+
+def _repo_text_hits(workspace: str | Path, probes: set[str]) -> set[str]:
+    """Subset of *probes* found literally in workspace text files.
+
+    Hidden files and :data:`_SKIP_DIRS` are skipped so a token cannot ground
+    itself through the ledger it was recorded in.
+    """
+    pending = {p for p in probes if len(p) >= 4}
+    hits: set[str] = set()
+    if not pending:
+        return hits
+    for root, dirs, files in os.walk(Path(workspace)):
+        dirs[:] = [
+            d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
+        ]
+        for fn in files:
+            if fn.startswith(".") or not fn.lower().endswith(_GROUNDING_SUFFIXES):
+                continue
+            path = Path(root) / fn
+            # A referenced file that exists grounds its token even when no
+            # other file mentions it.  Hidden files are skipped above, so the
+            # ledger cannot ground itself, and the boundary check keeps a
+            # token from matching a longer name (``decisions.json`` must not
+            # match ``.decisions.json``).
+            rel = path.relative_to(Path(workspace)).as_posix()
+            for probe in list(pending):
+                if probe == fn or rel == probe or rel.endswith("/" + probe):
+                    hits.add(probe)
+                    pending.discard(probe)
+            try:
+                if path.stat().st_size > _GROUNDING_MAX_BYTES:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for probe in list(pending):
+                if probe in text:
+                    hits.add(probe)
+                    pending.discard(probe)
+            if not pending:
+                return hits
+    return hits
+
+
+def _grounded_tokens(workspace: str | Path, tokens: set[str]) -> set[str]:
+    """Tokens backed by something real: workspace text or a stdlib constant.
+
+    A token written with an ellipsis (``plan_executed_...md``) is grounded by
+    its prefix, since the elided form can never match literally.
+    """
+    normalized: dict[str, str] = {}
+    for raw in tokens:
+        tok = raw.strip().strip("`")
+        if not tok:
+            continue
+        probe = tok.split("...")[0] if "..." in tok else tok
+        if len(probe) < 4:
+            continue
+        normalized[tok] = probe
+    probes = set(normalized.values())
+    grounded_probes = _repo_text_hits(workspace, probes)
+    grounded_probes |= {p for p in probes if _is_stdlib_constant(p)}
+    return {tok for tok, probe in normalized.items() if probe in grounded_probes}
+
+
+def _warning_still_applies(
+    workspace: Path,
+    decision: dict[str, Any],
+    warning: str,
+    grounded: set[str],
+) -> bool:
+    """True when *warning* is still true of the workspace as it is now.
+
+    Warnings of an unknown shape always count as still applying: only the four
+    shapes :func:`annotate_candidates` emits are re-checked mechanically.
+    """
+    if warning.startswith(_REPEAT_PREFIX):
+        token = warning[len(_REPEAT_PREFIX) :].strip()
+        return token not in grounded
+    if warning.startswith(_MISSING_FILE_PREFIX):
+        rel = warning[len(_MISSING_FILE_PREFIX) :].strip()
+        return not (workspace / rel).exists()
+    if warning.startswith(_CONTRADICTED_PREFIX):
+        ref = warning[len(_CONTRADICTED_PREFIX) :].split(" — ")[0].strip()
+        return bool(_test_files_for(workspace, ref))
+    if warning.startswith(_NEGATIVE_NO_REF_PREFIX):
+        text = " ".join(
+            filter(
+                None,
+                (
+                    decision.get("title", ""),
+                    decision.get("context", ""),
+                    decision.get("decision", ""),
+                ),
+            )
+        )
+        return bool(_NEGATIVE_CLAIM_RE.search(text)) and not (
+            _MODULE_REF_RE.findall(text)
+        )
+    return True
+
+
+def revalidate_meta_warnings(
+    workspace: str | Path,
+    decisions: list[dict[str, Any]] | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Re-check stored ``meta_warnings`` against the workspace as it is now.
+
+    A warning is frozen at record time, so a claim that was unverifiable then
+    can be grounded by later code (and a negative coverage claim can go
+    stale).  Per warning shape:
+
+    - ``Repeats unverified claim reference: TOKEN`` clears once TOKEN is found
+      in workspace text or names a stdlib constant (``errno.EXDEV``).
+    - ``Affected file does not exist in workspace: PATH`` clears once PATH
+      exists under the workspace.
+    - ``Contradicted by workspace: tests found for REF ...`` clears once no
+      test file matches REF.
+    - The negative-existence-claim warning clears once the decision text no
+      longer makes an unverifiable negative claim.
+
+    Warnings of any other shape are never cleared.  With *apply* the ledger is
+    rewritten, touching only ``meta_warnings`` on the decisions that changed.
+    Returns ``{"changes": [...], "warnings_before": n, "warnings_after": m,
+    "applied": bool}``.
+    """
+    ws = Path(workspace)
+    source = decisions if decisions is not None else _load_raw_decisions(ws)
+    records = [dict(d) for d in source]
+
+    tokens: set[str] = set()
+    for d in records:
+        for w in d.get("meta_warnings") or []:
+            w = str(w)
+            if w.startswith(_REPEAT_PREFIX):
+                tokens.add(w[len(_REPEAT_PREFIX) :].strip())
+    grounded = _grounded_tokens(ws, tokens)
+
+    changes: list[dict[str, Any]] = []
+    warnings_before = 0
+    warnings_after = 0
+    for d in records:
+        current = [str(w) for w in (d.get("meta_warnings") or [])]
+        if not current:
+            continue
+        warnings_before += len(current)
+        kept: list[str] = []
+        cleared: list[str] = []
+        for w in current:
+            if _warning_still_applies(ws, d, w, grounded):
+                kept.append(w)
+            else:
+                cleared.append(w)
+        warnings_after += len(kept)
+        if not cleared:
+            continue
+        changes.append(
+            {
+                "id": d.get("id", ""),
+                "title": d.get("title", ""),
+                "cleared": cleared,
+                "kept": kept,
+            }
+        )
+        if apply:
+            if kept:
+                d["meta_warnings"] = kept
+            else:
+                d.pop("meta_warnings", None)
+
+    if apply and changes:
+        # Write the raw records back, not through ``save_decisions``: the
+        # revalidation must touch ONLY the meta_warnings it cleared, never
+        # the field defaults ``load_decisions`` would re-normalise into every
+        # other record of the ledger.
+        _decision_path(ws).write_text(
+            json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    return {
+        "changes": changes,
+        "warnings_before": warnings_before,
+        "warnings_after": warnings_after,
+        "applied": bool(apply and changes),
+    }
 
 
 def ledger_health(

@@ -112,3 +112,43 @@ misleading, but this is a local environment detail, not a repo defect.
   `tests/test_steering.py::test_dashboard_post_steering_without_chat_is_a_clean_error`,
   `tests/test_subprocess_utils_characterization.py::TestRunSubprocessWithTimeout::test_shell_builtin_with_dangerous_args_rejected`,
   `tests/test_text_policy.py::TestAuditScriptWiring::test_real_repo_is_emoji_free`.
+
+## Implementation status (end of session)
+
+Shipped in this working tree:
+
+- **Finding 1 — compaction low-water mark.** `agent_core/llm/tool_loop.py`:
+  the in-loop compaction now aims at HALF the trigger bound
+  (`compact_target_messages`, `compact_target_chars`), with a fallback to
+  the trigger bound when a single oversized newest result leaves nothing to
+  drop, so one exchange can no longer re-cross the trigger immediately.
+- **Finding 2 — interrupted-run metric.** `scripts/audit_invariants.py`:
+  a trace without `loop_end` counts as interrupted from step 1
+  (`len(graph.steps) > 0` instead of `>= 3`) and the report also names how
+  many of them stopped before step 3.
+- **Finding 3 — repeated `GUARD_STUCK` notes.** `agent_core/llm/tool_loop.py`:
+  `_last_guard_note` suppresses an identical consecutive stuck note (both
+  the duplicate-call and same-result `run` emit sites); the terminal
+  dup-call break keeps emitting once.
+
+Verified: `python -m pytest tests/test_tool_loop_nlp.py` — 113 passed.
+
+- **Finding 4 — triage reason on a zero-quality turn.**
+  `agent_core/run_utils.py` sets the triage tag (`last_quality_reason`) from
+  the same inputs as the score, and `agent_core/turn_loop.py` stamps it onto
+  the `turn/quality` metrics event only when the score is 0.0
+  (`llm_error` / `zero_quality`), leaving non-zero events unchanged.
+- **Finding 5 — split `tool_loop.py`.** The in-loop compaction seam moved to
+  `agent_core/llm/in_loop_compaction.py` (pure functions on message lists);
+  `agent_core/llm/tool_loop.py` re-exports every name, so the historical
+  import surface is unchanged.
+- **Finding 5 (bookkeeping) — `meta_warnings` clearing.**
+  `agent_core/decisions.py` adds `revalidate_meta_warnings(ws, apply=...)`,
+  surfaced as `decide revalidate [--apply]`: it re-checks each stored
+  warning against the workspace as it is now and, with `--apply`, drops only
+  the warnings that cleared.
+
+Additional regression coverage added: `tests/test_audit_trace_health.py`
+(interrupted-run metric from step 1, plus the "stopped before step 3"
+count) and `tests/test_loop_compaction.py::TestCompactionLowWaterMark`
+(each compaction leaves headroom below the trigger bound).
