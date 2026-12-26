@@ -770,3 +770,96 @@ class TestCompactionLowWaterMark:
         # Headroom per compaction means the run compacts far less often than
         # once per exchange (the old behaviour re-crossed on the next call).
         assert len(guards) < 20, len(guards)
+
+
+class TestEnsureCharBudgetKeepsNewestResult:
+    """The pre-send budget guard must keep the newest result, never drop it.
+
+    ``_ensure_char_budget`` runs on the forced-synthesis paths, right before
+    the one call that has to turn the newest tool result into the final
+    answer.  Aiming it at the low-water mark (half the trigger bound) drops
+    the whole newest exchange instead — measured on this code: a 190k-char
+    newest result survived the trigger-bound target (``newest_result_survived
+    =True``) and disappeared entirely under a half target (4 messages, 217
+    chars left).  So this call site keeps the trigger bound on purpose; the
+    tests below lock the behaviour that matters: the newest result is still
+    present (intact, or explicitly marked truncated) and the assistant/tool
+    pairing is intact.
+    """
+
+    MARKER = "NEWEST-RESULT-MARKER"
+
+    def _history(self, n_exchanges: int = 30, tail_chars: int = 190_000):
+        msgs: list[dict[str, Any]] = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "task"},
+        ]
+        for i in range(n_exchanges):
+            msgs.append(
+                {
+                    "role": "assistant",
+                    "content": f"call {i}",
+                    "tool_calls": [
+                        {
+                            "id": f"t{i}",
+                            "type": "function",
+                            "function": {
+                                "name": "read",
+                                "arguments": json.dumps({"path": f"f{i}.py"}),
+                            },
+                        }
+                    ],
+                }
+            )
+            body = (
+                self.MARKER + "x" * (tail_chars - len(self.MARKER))
+                if i == n_exchanges - 1
+                else "y" * 400
+            )
+            msgs.append({"role": "tool", "tool_call_id": f"t{i}", "content": body})
+        msgs.append({"role": "assistant", "content": "partial narration"})
+        return msgs
+
+    def _guard(self, budget: int = 200_000) -> list[dict[str, Any]]:
+        runner = ToolLoopRunner(in_loop_compact=True)
+        runner.compact_char_budget = budget
+        runner._schema_reserve = 0
+        msgs = self._history()
+        assert _total_chars(msgs) > budget, "the fixture must be over budget"
+        return runner._ensure_char_budget(msgs, [])
+
+    def test_newest_tool_result_survives_the_budget_guard(self):
+        out = self._guard()
+        tools = [m for m in out if m.get("role") == "tool"]
+        assert tools, "every tool message was dropped"
+        newest = tools[-1]
+        assert newest.get("tool_call_id") == "t29"
+        content = str(newest.get("content") or "")
+        # Kept — either intact, or explicitly marked as truncated in place.
+        # Never silently discarded, which is what a low-water target did.
+        assert content.startswith(self.MARKER), content[:80]
+        assert len(content) <= 190_000
+        assert content == self.MARKER + "x" * (190_000 - len(self.MARKER)) or (
+            "truncated" in content
+        )
+        assert _total_chars(out) <= 200_000
+
+    def test_pairing_and_prompts_intact_after_the_guard(self):
+        out = self._guard()
+        announced = {
+            str(tc.get("id"))
+            for m in out
+            if m.get("role") == "assistant"
+            for tc in (m.get("tool_calls") or [])
+        }
+        answered = {str(m.get("tool_call_id")) for m in out if m.get("role") == "tool"}
+        assert answered <= announced, "orphan tool result after the guard"
+        assert out[0]["content"] == "system"
+        assert out[1]["content"] == "task"
+
+    def test_under_budget_is_a_byte_identical_noop(self):
+        runner = ToolLoopRunner(in_loop_compact=True)
+        runner.compact_char_budget = 10_000_000
+        runner._schema_reserve = 0
+        msgs = self._history(n_exchanges=2, tail_chars=100)
+        assert runner._ensure_char_budget(msgs, []) is msgs
