@@ -1,3 +1,43 @@
+## 2026-12-26 - docs: re-verify `OPEN_PLANS_OVERVIEW.md` counts against the tree
+
+**Change**: `docs/OPEN_PLANS_OVERVIEW.md` was generated on 2026-12-10 and last
+re-checked on 2026-12-18, so five counts had drifted. Every claim was
+re-measured read-only and only the wrong numbers were corrected:
+
+- **Section 1**: execution-record-only folders `12 -> 13`, added the
+  "neither" row `57`, noted that `.docs/freemind/` holds 9 mind-map files
+  (no plan), and named the newest executed folder `2026-12-24_09-18-48`.
+- **Section 2 row 6 / section 4**: `agent_core/llm/tool_loop.py` is 147 KB,
+  not 162 KB (146.6 KB on disk) — it dropped below the `tool_loop_nlp.py`
+  ordering implied before.
+- **Section 3**: `2026-11-17_09-46-23` (semantic-memory loop) moved to the
+  covered list — `agent_core/memory/distill.py::record_turn` is called from
+  `agent_core/turn_loop.py:761` inside `_finish_turn`, `rank_memories` lives
+  at `agent_core/memory/scoring.py:246`, and the block is wired at
+  `agent_core/prompts/context_blocks.py:280-288` (commit `0f22fe2`).
+- **Section 5**: `.decisions.json` holds 575 decisions, 550 with
+  `resolved_by: null`; statuses `509 active / 24 superseded / 38 void /
+  4 archived`.
+- **Section 6**: triage re-tallied to `9 other workspace / 9 likely applied /
+  6 OPEN / 2 no code work / 90 check by hand` (was 8 / 91), and the
+  `2026-11-17_09-46-23` row in the 6.3 table flipped from "check by hand" to
+  "likely applied".
+
+**Verification**: recount script over `.docs/` → 186 timestamped folders,
+116 `plan_proposed.md`, 13 execution-record only, 0 overlap, 57 neither,
+9 `freemind` files; `.decisions.json` → 575 / 550 unresolved / status split
+as written; the six OPEN rows stay absent (`agent_core/llm/openai_compat.py`,
+`tests/conftest.py`, `tests/test_prompt_cache_stats.py`,
+`tests/test_pricing.py`, `agent_core/memory/evolution.py`,
+`tests/test_skills.py`); file-size scan shows exactly six `.py` files over
+100 KB; `tests/test_semantic_memory_ledger_writer.py` (11) +
+`tests/test_semantic_search_wiring.py` (12) +
+`tests/test_memory_decay_and_pruning.py` (6) → 29 passed;
+`tests/test_doc_paths.py` → 26 passed; symbol scan for `egress`,
+`offline_only`, `allow_network`, `send_to_session`, `search_experiences`,
+`list_experiences`, `get_experience` under `agent_core/` → 0 whole-word
+hits.
+
 ## 2026-12-25 - feat: five measured improvements from the runtime corpus
 
 **Change**: `docs/RUNTIME_CORPUS_RESEARCH.md` pointed at five defects in the

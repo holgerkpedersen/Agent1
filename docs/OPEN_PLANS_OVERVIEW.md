@@ -1,7 +1,10 @@
 # Overview of Proposed Plans That Are Not Executed
 
 _Generated from a read-only survey of `.docs/` on 2026-12-10._
-_Claims re-verified against the source on 2026-12-18._
+_Claims re-verified against the source on 2026-12-18, then again on 2026-12-26._
+_The 2026-12-26 pass corrected the counts in sections 1, 5 and 6, the file
+size of `tool_loop.py`, and moved one plan to the covered list (section 3).
+Every other claim in section 2 and section 6.2 was re-checked and still holds._
 
 ## 1. How the count was made
 
@@ -14,10 +17,13 @@ Survey result:
 
 | Measure | Count |
 |---|---|
-| Plan folders in `.docs/` | 186 |
+| Plan folders in `.docs/` | 186 timestamped, plus `.docs/freemind/` (9 mind-map files, no plan) |
 | Folders with `plan_proposed.md` | 116 |
 | Folders with `plan_proposed.md` **and** an execution record | 0 |
-| Folders with an execution record only | 12 |
+| Folders with an execution record only | 13 |
+| Folders with neither | 57 |
+
+The newest executed folder is `2026-12-24_09-18-48`.
 
 The two groups do not overlap. So all 116 `plan_proposed.md` files are
 candidates. But "not executed by the executor" does not mean "the feature
@@ -42,7 +48,7 @@ was checked against the current source, not against the plan text.
 | 3 | Enforces your "local LLM only" rule | `.docs/2026-10-11_18-15-46` — one airtight data-flow boundary | No `egress`, `offline_only` or `allow_network` symbol exists in the source. |
 | 4 | Adds a capability that is fully absent | `.docs/2026-10-11_17-57-31` — Gmail OAuth, read-only scope first | No file under `agent_core/` contains `gmail`. Email does not exist today. |
 | 5 | Cuts VRAM and context cost per session | `.docs/2026-11-17_09-16-59` — centroid KV-cache indexer for sessions | `agent_core/session/kv_cache_indexer.py` does not exist. |
-| 6 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tool_loop.py` is 162 KB. |
+| 6 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tool_loop.py` is 147 KB. |
 | 7 | Turns recorded experience into better prompts | `.docs/2026-09-10_12-21-45` — closing the memory loop | No code in `agent_core/` calls `search_experiences`, `list_experiences` or `get_experience`. The tools do exist in `mcp_servers/memory.py` and are exposed to the LLM through `mcp.json` (`memory`, `expose_to_llm: true`). `agent_core/memory/evolution.py` and `agent_core/memory/recorder.py` do not exist. |
 
 ### 2.1 First-class `propose` mode
@@ -112,6 +118,7 @@ table. It does not close this loop.
 | `2026-08-29_17-03-55` step-through replay for `reconstruct` | `agent_core/commands/reconstruct_cmd.py` contains both `step` and `replay`. |
 | `2026-09-02_16-59-03` external `model_catalog.json` | `model_catalog.json` exists at the repo root. |
 | `2026-10-20_15-57-23` and `2026-10-21_16-29-04` `agent.py` refactor | `agent.py` is a 52-line shim, marked refactor step r08. |
+| `2026-11-17_09-46-23` semantic-memory loop (writer, index, weighted ranking) | `agent_core/memory/distill.py` (`record_turn`, called from `agent_core/turn_loop.py` in `_finish_turn`), `agent_core/memory/scoring.py:246` (`rank_memories`), wired at `agent_core/prompts/context_blocks.py:280-288`. Pinned by `tests/test_semantic_memory_ledger_writer.py` (11), `tests/test_semantic_search_wiring.py` (12) and `tests/test_memory_decay_and_pruning.py` (6) — 29 passed on 2026-12-26. Commit `0f22fe2`. |
 
 Partially covered:
 
@@ -133,7 +140,7 @@ No `plan_proposed.md` covers these items:
 
 1. Split the Python files above 100 KB. Six Python files pass the limit:
    `implement_cmd.py` (210 KB), `fix_cmd.py` (164 KB), `tool_loop.py`
-   (162 KB), `tests/test_tool_loop_nlp.py` (134 KB),
+   (147 KB), `tests/test_tool_loop_nlp.py` (134 KB),
    `tests/test_optimize_cmd.py` (118 KB) and `optimize_cmd.py` (117 KB).
    `model_cmd.py` is 99.5 KB, so it is below the limit.
    No test or gate measures file size today.
@@ -154,10 +161,10 @@ No `plan_proposed.md` covers these items:
 
 ## 5. Backlog outside `.docs/`
 
-`.decisions.json` holds 492 decisions. 467 of them have
-`resolved_by: null`. Status split: 430 `active`, 24 `superseded`,
-38 `void`. This is a second, larger backlog. The plan files cover only part
-of it.
+`.decisions.json` holds 575 decisions. 550 of them have
+`resolved_by: null`. Status split: 509 `active`, 24 `superseded`,
+38 `void`, 4 `archived`. This is a second, larger backlog. The plan files
+cover only part of it.
 
 ## 6. Full triage of all 116 proposed plans
 
@@ -169,13 +176,16 @@ file that is still absent is a candidate open gap.
 | Triage result | Plans |
 |---|---|
 | Other workspace — do not run here | 9 |
-| Likely applied (every declared-new file exists) | 8 |
+| Likely applied (every declared-new file exists) | 9 |
 | OPEN: a declared-new file is absent | 6 |
 | No code work — an answer, not a plan | 2 |
-| No declared-new file — check by hand | 91 |
+| No declared-new file — check by hand | 90 |
 
-9 + 8 + 6 + 2 = 25 classified rows. With the 91 "check by hand" rows, the
+9 + 9 + 6 + 2 = 26 classified rows. With the 90 "check by hand" rows, the
 total is 116.
+
+The 9th "likely applied" row is `2026-11-17_09-46-23`, added on 2026-12-26
+after the semantic-memory loop landed in commit `0f22fe2` (see section 3).
 
 Do not read "OPEN" as proof of absent work. Section 6.1 corrects five of the
 six OPEN rows after a check against the tree.
@@ -315,7 +325,7 @@ Searched in `agent_core/`, `harnessfix/` and `static/` on 2026-12-18:
 | `2026-11-17_09-14-44` | Centroid KV indexing with arXiv sources — context_indexer.py | check by hand |
 | `2026-11-17_09-16-59` | Per-session kv_cache.db indexer (final revision of the set) | check by hand |
 | `2026-11-17_09-23-11` | Empty output — task completed, no plan text | check by hand |
-| `2026-11-17_09-46-23` | Next steps (in order, after switching to build mode) | check by hand |
+| `2026-11-17_09-46-23` | Next steps (in order, after switching to build mode) | likely applied — see section 3 (semantic-memory loop, `0f22fe2`) |
 | `2026-11-21_01-31-55` | Plan: Dashboard chat streaming and command availability | check by hand |
 | `2026-11-24_00-04-31` | What I can confirm from the files | check by hand |
 | `2026-11-24_00-10-42` | Ctrl-F5 chat clear: no key binding, overlay already no-store | check by hand |
