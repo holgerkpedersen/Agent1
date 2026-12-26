@@ -1,3 +1,32 @@
+## 2026-12-27 - fix(ci): audit trace-health unpack + stale kg-seed pointer
+
+**Change**: two CI failures reproduced locally on Windows and fixed.
+
+- **`_trace_health()` unpack crash.** `scripts/audit_invariants.py:96`
+  declared `tuple[int, int, str | None]` and its early return (no
+  `reports/traces` directory) returned 3 values, while the caller at
+  `:173` unpacks 4 (`n_traces, n_interrupted, verdict, n_short`). On a
+  fresh clone or any tree without traces the audit died with
+  `ValueError: not enough values to unpack (expected 4, got 3)`. The
+  signature is now `tuple[int, int, str | None, int]` and the early return
+  gives `(0, 0, None, 0)`, matching the normal return at `:133`.
+- **Stale `seed_kg.py` line pointer.** `SEED["ToolLoopRunner.run"]` named
+  `tool_loop.py (~1097; class ~901)`; after the compaction module split the
+  real anchors are `~695` / `~509`. `tests/test_kg_seed.py`'s
+  persisted-graph drift test flagged the stale local store, which was
+  rewritten with `python scripts/seed_kg.py --force`.
+
+**Tests**: new `test_missing_traces_dir_still_returns_four_values` in
+`tests/test_audit_trace_health.py` (permanent regression for the 3-value
+early return).
+
+**Verification**: `tests/test_audit_trace_health.py` → 3 passed;
+`tests/test_text_policy.py::TestAuditScriptWiring` +
+`tests/test_subprocess_utf8_encoding.py::TestAllTextTrueCallsPinUtf8::test_scratch_lane_stays_narrow`
+→ passed together (6 passed); `tests/test_kg_seed.py` → 14 passed on the
+drift/accuracy classes; `python scripts/audit_invariants.py` → `OK
+(warnings are informational)` with the trace metric reported.
+
 ## 2026-12-26 - docs: re-verify `OPEN_PLANS_OVERVIEW.md` counts against the tree
 
 **Change**: `docs/OPEN_PLANS_OVERVIEW.md` was generated on 2026-12-10 and last

@@ -60,6 +60,22 @@ def test_short_interrupted_traces_are_counted(tmp_path, monkeypatch):
     assert n_short == 2
 
 
+def test_missing_traces_dir_still_returns_four_values(tmp_path, monkeypatch):
+    """Regression: the early return gave 3 values while the caller unpacks 4.
+
+    With no ``reports/traces`` directory ``mod.main()`` crashed with
+    ``ValueError: not enough values to unpack (expected 4, got 3)``, which
+    made the audit script unusable on a fresh clone.
+    """
+    mod = _load_audit_module()
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+
+    result = mod._trace_health()
+
+    assert len(result) == 4
+    assert result == (0, 0, None, 0)
+
+
 def test_main_reports_the_short_interrupted_count(tmp_path, monkeypatch, capsys):
     mod = _load_audit_module()
     monkeypatch.setattr(mod, "ROOT", tmp_path)

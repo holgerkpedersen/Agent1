@@ -93,10 +93,10 @@ def _phantom_modules() -> list[str]:
     return missing
 
 
-def _trace_health() -> tuple[int, int, str | None]:
+def _trace_health() -> tuple[int, int, str | None, int]:
     traces_dir = ROOT / "reports" / "traces"
     if not traces_dir.is_dir():
-        return 0, 0, None
+        return 0, 0, None, 0
     from harnessfix.corpus import collect_traces
     from harnessfix.htir import compile_trace
     from harnessfix.reader import TraceValidationError
