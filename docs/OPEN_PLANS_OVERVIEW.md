@@ -139,12 +139,15 @@ Plans for other workspaces. Do not run them here:
 No `plan_proposed.md` covers these items:
 
 1. Split the Python files above 100 KB. Six Python files pass the limit:
-   `implement_cmd.py` (210 KB), `fix_cmd.py` (164 KB),
+   `implement_cmd.py` (185 KB, down from 210 KB after the error-analysis
+   split into `implement_error_analysis.py`), `fix_cmd.py` (164 KB),
    `tests/test_tool_loop_nlp.py` (134 KB), `tests/test_optimize_cmd.py`
    (118 KB), `optimize_cmd.py` (117 KB) and `tool_loop.py` (111 KB, down
    from 162 KB after the compaction and display module splits).
    `model_cmd.py` is 99.5 KB, so it is below the limit.
-   No test or gate measures file size today.
+   A gate now measures file size: `tests/test_python_file_size_ratchet.py`
+   fails on any shipped `.py` over 100 KiB that is not grandfathered, and
+   each grandfathered file carries an exact byte cap that may only go DOWN.
    Other files also pass 100 KB, and they are not refactor targets:
    `static/chat.html` (101 KB), the theme CSS (`style.css` 315 KB,
    `remixicon.css` 138 KB, `bootstrap.min.css` 227 KB, which is vendored)

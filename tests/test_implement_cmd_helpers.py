@@ -244,6 +244,40 @@ class TestGroupRelatedErrors:
         root_paths = [g[0] for g in groups]
         assert any("models.py" in p for p in root_paths)
 
+    def test_assignment_group_roots_at_the_file_that_initializes_the_variable(
+        self, tmp_path
+    ):
+        # Regression: the assignment branch used to read ``defn_path`` left over
+        # from the previous (class) loop iteration, so a mypy assignment error
+        # was rooted at an unrelated class file instead of the reported one.
+        models = tmp_path / "models.py"
+        models.write_text("class MouseEvent:\n    pass\n", encoding="utf-8")
+        consumer = tmp_path / "consumer.py"
+        consumer.write_text(
+            "def f(x):\n    total: int = x\n    return total\n", encoding="utf-8"
+        )
+        errors = [
+            (
+                "other.py",
+                str(tmp_path / "other.py"),
+                '"MouseEvent" has no attribute "button"',
+            ),
+            (
+                "consumer.py",
+                str(consumer),
+                'consumer.py:2: error: Incompatible types in assignment '
+                '(expression has type "object", variable has type "total")',
+            ),
+        ]
+        groups = _group_related_errors(errors, str(tmp_path))
+        assign_groups = [
+            g
+            for g in groups
+            if any("has wrong type at definition site" in e[2] for e in g[1])
+        ]
+        assert len(assign_groups) == 1
+        assert assign_groups[0][0] == str(consumer)
+
     def test_ungrouped_errors_go_to_empty_root(self, tmp_path):
         errors = [
             ("a.py", str(tmp_path / "a.py"), "some random error"),

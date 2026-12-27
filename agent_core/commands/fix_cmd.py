@@ -47,8 +47,11 @@ from agent_core.decisions import (
     add_decision,
 )
 from agent_core.subprocess_utils import shell_info as _shell_info
-from .implement_cmd import (
-    _apply_patch as _impl_apply_patch,
+from .implement_cmd import _apply_patch as _impl_apply_patch
+# Error-analysis helpers live in their own module (split out of implement_cmd
+# to get it under the 100 KiB file-size ratchet). Import them from there
+# directly rather than through implement_cmd's re-export.
+from .implement_error_analysis import (
     _classify_error,
     _extract_window,
     _parse_line_number,
