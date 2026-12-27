@@ -1,3 +1,29 @@
+## 2026-12-27 - chore(decisions): revalidate the stored `meta_warnings`
+
+**Change**: `revalidate_meta_warnings(ws, apply=True)` was run against the
+repository ledger, closing the last open bookkeeping item of
+`docs/RUNTIME_CORPUS_RESEARCH.md` Finding 5. Read-only first: it reported 11
+stored warnings on 9 decisions, 10 of them already cleared, and one surviving
+warning. Applied, the ledger went from 11 warnings to 1, editing only the
+`meta_warnings` arrays (`git diff --numstat .decisions.json` -> `1 27`, one
+line added, 27 removed):
+
+- `Repeats unverified claim reference: plan_proposed.md` (#080, #087),
+  `.plans.json` (#082, #084, #088), `decisions.json` (#083),
+  `plan_executed_...md` (#086, #087) and `EXDEV` (#106) — each token is now
+  findable in workspace text or names a stdlib constant.
+- The negative-existence-claim warning on #105 — the decision text no longer
+  makes an unverifiable negative claim.
+- **Kept**: `#084: Affected file does not exist in workspace: .plans.json`.
+  True positive — the repo stores `.docs/<run>/.plans.jsonl`, never a
+  top-level `.plans.json`.
+
+**Verification**: `python scripts/audit_invariants.py` → the meta-warning line
+now reads `1 decision(s) carry meta_warnings …: #084`, `OK (warnings are
+informational)`; `tests/test_decisions_review.py`
+`tests/test_decide_cmd_subcommands.py` `tests/test_decision_paths.py`
+`tests/test_doc_paths.py` → 137 passed.
+
 ## 2026-12-27 - fix(ci): audit trace-health unpack + stale kg-seed pointer
 
 **Change**: two CI failures reproduced locally on Windows and fixed.

@@ -1759,9 +1759,6 @@
       "131"
     ],
     "resolved_by": "131",
-    "meta_warnings": [
-      "Repeats unverified claim reference: plan_proposed.md"
-    ],
     "status": "superseded",
     "category": "documentation",
     "resolution_note": "\nSuperseded by #131 (amended 2026-11-05): schema for plan_proposed.md; ledger meta_warning: file absent",
@@ -1814,9 +1811,6 @@
       "131"
     ],
     "resolved_by": "131",
-    "meta_warnings": [
-      "Repeats unverified claim reference: .plans.json"
-    ],
     "status": "superseded",
     "category": "correctness",
     "resolution_note": "\nSuperseded by #131 (amended 2026-11-05): atomicity of .plans.json; ledger meta_warning: file absent",
@@ -1842,9 +1836,6 @@
     ],
     "contradictions": [],
     "resolved_by": null,
-    "meta_warnings": [
-      "Repeats unverified claim reference: decisions.json"
-    ],
     "status": "active",
     "category": "security"
   },
@@ -1870,8 +1861,7 @@
     ],
     "resolved_by": "131",
     "meta_warnings": [
-      "Affected file does not exist in workspace: .plans.json",
-      "Repeats unverified claim reference: .plans.json"
+      "Affected file does not exist in workspace: .plans.json"
     ],
     "status": "superseded",
     "category": "security",
@@ -1924,9 +1914,6 @@
       "046"
     ],
     "resolved_by": "046",
-    "meta_warnings": [
-      "Repeats unverified claim reference: plan_executed_...md"
-    ],
     "status": "superseded",
     "category": "security",
     "resolution_note": "\nSuperseded by #046 (amended 2026-11-05): imported two path_utils impls; 046 mandates one canonical",
@@ -1954,10 +1941,6 @@
       "131"
     ],
     "resolved_by": "131",
-    "meta_warnings": [
-      "Repeats unverified claim reference: plan_executed_...md",
-      "Repeats unverified claim reference: plan_proposed.md"
-    ],
     "status": "superseded",
     "category": "security",
     "resolution_note": "\nSuperseded by #131 (amended 2026-11-05): rename atomicity for plan_executed_*.md; artifact absent",
@@ -1985,9 +1968,6 @@
       "121"
     ],
     "resolved_by": "121",
-    "meta_warnings": [
-      "Repeats unverified claim reference: .plans.json"
-    ],
     "status": "superseded",
     "category": "process",
     "resolution_note": "\nSuperseded by #121 (amended 2026-11-05): shutdown/cleanup strategy is owned by the signal decision",
@@ -2368,9 +2348,6 @@
     ],
     "contradictions": [],
     "resolved_by": null,
-    "meta_warnings": [
-      "Negative existence claim without a file reference — cannot be verified against the workspace."
-    ],
     "status": "active",
     "category": "testing"
   },
@@ -2392,9 +2369,6 @@
     ],
     "contradictions": [],
     "resolved_by": null,
-    "meta_warnings": [
-      "Repeats unverified claim reference: EXDEV"
-    ],
     "status": "active",
     "category": "security"
   },

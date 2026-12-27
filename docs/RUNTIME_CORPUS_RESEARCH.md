@@ -96,8 +96,12 @@ Files well past the 100 KB refactor threshold:
 `agent_core/llm/tool_loop.py` is the one to split first, because Findings 1
 and 3 both live in it.
 
-Audit bookkeeping still open: 9 decisions carry `meta_warnings`
-(#080, #082, #083, #084, #086, #087, #088, #105, #106).
+Audit bookkeeping — closed with `decide revalidate --apply`: 10 of the 11
+stored `meta_warnings` on 9 decisions (#080, #082, #083, #084, #086, #087,
+#088, #105, #106) had already cleared and were dropped. The one survivor is
+`#084: Affected file does not exist in workspace: .plans.json`, which is a
+true positive: the repository keeps `.docs/<run>/.plans.jsonl`, there is no
+`.plans.json`.
 
 Correction to an earlier working note: `build/` is already listed in
 `.gitignore`, so `build/lib/...` copies are a local build artifact, not
