@@ -142,10 +142,15 @@ Verified: `python -m pytest tests/test_tool_loop_nlp.py` — 113 passed.
   the same inputs as the score, and `agent_core/turn_loop.py` stamps it onto
   the `turn/quality` metrics event only when the score is 0.0
   (`llm_error` / `zero_quality`), leaving non-zero events unchanged.
-- **Finding 5 — split `tool_loop.py`.** The in-loop compaction seam moved to
-  `agent_core/llm/in_loop_compaction.py` (pure functions on message lists);
-  `agent_core/llm/tool_loop.py` re-exports every name, so the historical
-  import surface is unchanged.
+- **Finding 5 — split `tool_loop.py`.** Two seams moved out, and
+  `agent_core/llm/tool_loop.py` re-exports every name so the historical
+  import surface is unchanged. Compaction: `agent_core/llm/in_loop_compaction.py`
+  (pure functions on message lists). Display: `agent_core/llm/tool_loop_display.py`
+  (the NORMAL/INTENT printers, summaries and phrasing helpers) plus
+  `agent_core/llm/tool_result_kind.py` (`is_tool_error_result`, kept in its
+  own module so the display layer can classify an error without importing the
+  loop). `tool_loop.py` went from 162.4 KB / 3,430 lines on disk to 110.8 KB /
+  2,220 and remains a section 4 target above the 100 KB limit.
 - **Finding 5 (bookkeeping) — `meta_warnings` clearing.**
   `agent_core/decisions.py` adds `revalidate_meta_warnings(ws, apply=...)`,
   surfaced as `decide revalidate [--apply]`: it re-checks each stored

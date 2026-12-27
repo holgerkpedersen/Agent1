@@ -48,7 +48,7 @@ was checked against the current source, not against the plan text.
 | 3 | Enforces your "local LLM only" rule | `.docs/2026-10-11_18-15-46` — one airtight data-flow boundary | No `egress`, `offline_only` or `allow_network` symbol exists in the source. |
 | 4 | Adds a capability that is fully absent | `.docs/2026-10-11_17-57-31` — Gmail OAuth, read-only scope first | No file under `agent_core/` contains `gmail`. Email does not exist today. |
 | 5 | Cuts VRAM and context cost per session | `.docs/2026-11-17_09-16-59` — centroid KV-cache indexer for sessions | `agent_core/session/kv_cache_indexer.py` does not exist. |
-| 6 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tool_loop.py` is 147 KB. |
+| 6 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tests/test_tool_loop_nlp.py` is 134 KB. |
 | 7 | Turns recorded experience into better prompts | `.docs/2026-09-10_12-21-45` — closing the memory loop | No code in `agent_core/` calls `search_experiences`, `list_experiences` or `get_experience`. The tools do exist in `mcp_servers/memory.py` and are exposed to the LLM through `mcp.json` (`memory`, `expose_to_llm: true`). `agent_core/memory/evolution.py` and `agent_core/memory/recorder.py` do not exist. |
 
 ### 2.1 First-class `propose` mode
@@ -139,9 +139,10 @@ Plans for other workspaces. Do not run them here:
 No `plan_proposed.md` covers these items:
 
 1. Split the Python files above 100 KB. Six Python files pass the limit:
-   `implement_cmd.py` (210 KB), `fix_cmd.py` (164 KB), `tool_loop.py`
-   (147 KB), `tests/test_tool_loop_nlp.py` (134 KB),
-   `tests/test_optimize_cmd.py` (118 KB) and `optimize_cmd.py` (117 KB).
+   `implement_cmd.py` (210 KB), `fix_cmd.py` (164 KB),
+   `tests/test_tool_loop_nlp.py` (134 KB), `tests/test_optimize_cmd.py`
+   (118 KB), `optimize_cmd.py` (117 KB) and `tool_loop.py` (111 KB, down
+   from 162 KB after the compaction and display module splits).
    `model_cmd.py` is 99.5 KB, so it is below the limit.
    No test or gate measures file size today.
    Other files also pass 100 KB, and they are not refactor targets:

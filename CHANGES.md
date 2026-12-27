@@ -1,3 +1,70 @@
+## 2026-12-27 - refactor(llm): split the NORMAL display layer out of `tool_loop.py`
+
+**Change**: second half of `docs/RUNTIME_CORPUS_RESEARCH.md` Finding 5 (the
+compaction split was the first). `agent_core/llm/tool_loop.py` was 146.6 KB /
+3,056 lines on disk (162.4 KB / 3,430 before the compaction split); the
+NORMAL/INTENT *presentation* helpers had no business living
+in the orchestration loop, so they moved into a new pure module:
+
+- **`agent_core/llm/tool_loop_display.py`** (new, 897 lines, 37 KB) — the
+  display helpers and printers: `_print_intent`, `_print_intent_quiet`,
+  `_print_normal_round`, `_print_normal_evidence`, `_normal_action_phrase`,
+  `_normal_evidence`, `_normal_subject`, `_narration_text`, `_condense_thought`,
+  `_split_reasoning`, `_summarize_result`, `_summarize_proof`, `_why_base`,
+  `_derive_reason`, `_planned_command`, `_run_purpose`, `_fmt_args`,
+  `_result_reports_failure` and the `_NORMAL_*` / `_THINK_*` / `_TOOL_ARTIFACT_RE`
+  constants. No orchestration logic — pure text in, text out.
+- **`agent_core/llm/tool_result_kind.py`** (new, 26 lines) —
+  `is_tool_error_result` plus the `_TOOL_ERROR_PREFIXES` pair. It exists as
+  its own module so the display layer can classify an error result WITHOUT
+  importing `tool_loop`, which would be a circular import.
+- **`agent_core/llm/tool_loop.py`** re-exports every moved name (the same
+  pattern the compaction split used), so `tool_loop._print_intent`,
+  `tool_loop._is_tool_error_result` and friends keep resolving for existing
+  callers and tests: 2220 lines / 110.8 KB, down from 3056 lines / 146.6 KB.
+
+**Tests**: new `tests/test_tool_loop_display_split.py` (42 tests). It pins the
+re-export identity contract for all 38 moved names (`tool_loop.X is
+display.X`), that the error classifier is one shared object, that
+`_result_reports_failure` keeps its old blocklist semantics, that the display
+module never imports the loop (the acyclicity the split depends on), and that
+no moved helper was re-declared inline in `tool_loop.py`.
+
+**Verification**: `tests/test_tool_loop_display_split.py` → 42 passed;
+`tests/test_tool_loop_nlp.py` → 113 passed; `tests/test_display_normal.py` →
+38 passed; `tests/test_intent_summary.py` → 29 passed;
+`tests/test_intent_calls_toggle.py` + `tests/test_tool_loop_defects.py` → 33
+passed; the loop-adjacent set (`test_display_cmd`, `test_chat_tool_events`,
+`test_repairs_stuck_repeat`, `test_stream_final_answer_wiring`,
+`test_tool_loop_fanout`, `test_tool_fanout`, `test_loop_compaction`,
+`test_harnessfix_collisions`, `test_agent_module_surface`) → 148 passed.
+`python -m ruff check` on the three changed modules → clean.
+
+**Doc follow-up** (same day): the baseline quoted above was wrong. The
+pre-split file measured 146.6 KB on disk, not 147 KB *and* not the 143.3 KB a
+bare LF blob reports: this working tree is `core.autocrlf=true`, so every
+committed `\n` costs two bytes once materialised. `CHANGES.md`,
+`docs/RUNTIME_CORPUS_RESEARCH.md` and `docs/OPEN_PLANS_OVERVIEW.md` now quote
+the on-disk figure that the previous entries already used (`162.4 KB / 3,430
+lines` for `tool_loop.py` before the compaction split, `146.6 KB / 3,056`
+before this one, `110.8 KB / 2,220` after). Re-measured with
+`tests/test_tool_loop_display_split.py` + `tests/test_doc_paths.py` → 68
+passed.
+
+**CI gate + full suite** (same day): `python -m ruff check agent_core
+harnessfix fixcommand tests performance_dashboard` — the exact blocking step
+from `.github/workflows/ci.yml` — went from 1 error to `All checks passed!`.
+The error was a 90-character assertion line in the new
+`tests/test_tool_loop_display_split.py:91` (E501); the assertion is unchanged,
+the string is now bound to `code_line` first. Full suite: `python -m pytest -q
+--no-cov -p no:cacheprovider` → **9971 passed, 24 skipped, 1 failed** in
+1883.6 s. The single failure is
+`tests/test_strata_download.py::test_pinned_sizes_and_digests_match_the_hub`
+(`@pytest.mark.network`), which is unrelated to this change and unfixable
+here: the pinned revision `cb02422c…` now answers HTTP 404 "Invalid rev id"
+from `huggingface.co`, so the test's `.json()` body is an error object and
+`e["path"]` raises `TypeError`. The other parametrisation (UNSLOTH) passes.
+
 ## 2026-12-27 - chore(decisions): revalidate the stored `meta_warnings`
 
 **Change**: `revalidate_meta_warnings(ws, apply=True)` was run against the
