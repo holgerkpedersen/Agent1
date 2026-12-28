@@ -101,10 +101,25 @@ class _Targets:
 
 _cache: dict[str, tuple[float, int, list[dict[str, Any]]]] = {}
 
+#: Memo for :func:`_target_paths`, keyed on the ledger identity (file, mtime,
+#: size) plus the decision id.  The matching surface of a decision is derived
+#: from the ledger text alone, so it is recomputed only when the ledger
+#: changes — not on every tool call, which would mine the prose of all active
+#: decisions (500+ in this workspace) each time.
+_targets_cache: dict[tuple[str, str, str, str], _Targets] = {}
+
+#: Ledger identity per workspace, refreshed whenever :func:`_active_decisions`
+#: stats the file.  Without it, ``_target_paths`` would re-derive
+#: ``_decision_path(workspace)`` for EVERY decision of every call (26k ``Path``
+#: constructions per 50 tool calls), which cost more than the caching saved.
+_ledger_versions: dict[str, tuple[str, str, str]] = {}
+
 
 def clear_decision_cache() -> None:
     """Drop the parsed-decision cache (tests / after an edit to the ledger)."""
     _cache.clear()
+    _targets_cache.clear()
+    _ledger_versions.clear()
 
 
 def _active_decisions(workspace: str | Path) -> list[dict[str, Any]]:
@@ -146,6 +161,7 @@ def _active_decisions(workspace: str | Path) -> list[dict[str, Any]]:
         if status == STATUS_ACTIVE:
             active.append(item)
     _cache[key] = (stat.st_mtime, stat.st_size, active)
+    _ledger_versions[str(workspace)] = (key, str(stat.st_mtime), str(stat.st_size))
     return active
 
 
@@ -175,7 +191,25 @@ def _target_paths(workspace: str | Path, decision: dict[str, Any]) -> _Targets:
     decision prose is mined as well, because a fresh checkout has no
     ``agent_core/security/`` directory on disk and the recorded
     ``affected_files`` entries then normalize away to nothing.
+
+    The result is cached per (ledger version, decision id): the match surface
+    comes from the ledger text alone, so it is derived once per ledger state
+    instead of once per tool call (see :func:`_extract_targets`).
     """
+    version = _ledger_versions.get(str(workspace))
+    decision_id = str(decision.get("id") or "")
+    if version is None or not decision_id:
+        return _extract_targets(workspace, decision)
+    key = (version[0], version[1], version[2], decision_id)
+    targets = _targets_cache.get(key)
+    if targets is None:
+        targets = _extract_targets(workspace, decision)
+        _targets_cache[key] = targets
+    return targets
+
+
+def _extract_targets(workspace: str | Path, decision: dict[str, Any]) -> _Targets:
+    """Uncached body of :func:`_target_paths` (mine paths + guard flag)."""
     is_guard = bool(GUARD_TAGS & {str(t) for t in decision.get("tags") or []})
     raw_paths = [str(p) for p in decision.get("affected_files") or [] if str(p).strip()]
     if is_guard:

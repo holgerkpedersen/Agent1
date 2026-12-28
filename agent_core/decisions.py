@@ -203,13 +203,42 @@ def _load_raw_decisions(workspace: str | Path) -> list[dict[str, Any]]:
     return [d for d in parsed if isinstance(d, dict)]
 
 
+#: Memo for :func:`_canonical_rel`.  Keyed on (workspace, path) so repeated
+#: questions about the SAME workspace file do not re-walk the filesystem:
+#: a single tool call resolves a few thousand of them (discrepancy checks run
+#: per call over every active decision), and ``Path.resolve`` costs a
+#: ``nt._getfinalpathname`` syscall each.  A canonical form only changes when
+#: the filesystem link structure changes, which no agent action does; tests
+#: that build a fresh temp tree use distinct keys and are unaffected.
+_canonical_rel_cache: dict[tuple[str, str], str | None] = {}
+
+
+def clear_canonical_rel_cache() -> None:
+    """Drop the ``_canonical_rel`` memo (symlink/rename-sensitive callers)."""
+    _canonical_rel_cache.clear()
+
+
 def _canonical_rel(workspace: str | Path, path: str) -> str | None:
     """Workspace-relative canonical form (forward slashes), or None when the
     path does not resolve under the workspace.
 
     A relative path is interpreted against the WORKSPACE (not the process
     CWD) — the absolute form is always derivable via ``join(workspace, rel)``.
+
+    Results are memoized per (workspace, path): the resolution is a pure
+    function of the filesystem layout, and the discrepancy hook asks the same
+    question thousands of times per tool call.
     """
+    cache_key = (str(workspace), str(path))
+    if cache_key in _canonical_rel_cache:
+        return _canonical_rel_cache[cache_key]
+    result = _canonical_rel_uncached(workspace, path)
+    _canonical_rel_cache[cache_key] = result
+    return result
+
+
+def _canonical_rel_uncached(workspace: str | Path, path: str) -> str | None:
+    """Uncached body of :func:`_canonical_rel` (see it for the contract)."""
     ws = Path(workspace).resolve()
     # Canonical input: treat backslashes as separators regardless of host OS
     # so decision records compare equal across platforms (on POSIX a raw
