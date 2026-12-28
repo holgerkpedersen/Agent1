@@ -234,3 +234,7 @@ _tmp_*
 
 # The times elapsed on tests files.
 durations.txt
+# YouTube transcript pipeline output (downloads, WAV chunks, transcripts) — runtime artifacts, never source
+youtube_transcript_out/
+# Google OAuth credentials — never commit
+youtube_transcript_credentials.json

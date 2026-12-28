@@ -403,6 +403,43 @@ breaking a chat turn.
 
 ---
 
+## YouTube transcript pipeline
+
+A standalone tool that returns a video's spoken text. It tries the cheapest
+source first, so the common case needs no credentials and no compute:
+
+1. **Captions** — yt-dlp fetches the video's own subtitles (a few seconds).
+2. **Local speech recognition** — if there are no captions, it downloads the
+   audio and transcribes it with `faster-whisper` on your own machine.
+3. **Google Cloud Speech-to-Text** — opt-in via `--engine google`.
+
+```bash
+python -m youtube_transcript https://www.youtube.com/watch?v=01vhav4Y_fg
+# -> [source: captions] 4124 words, written to youtube_transcript_out/transcript.txt
+
+python -m youtube_transcript <url> --engine captions        # never transcribe
+python -m youtube_transcript <url> --model small            # local ASR model size
+```
+
+Requires `yt-dlp` and `ffmpeg` on PATH. The local-ASR path additionally needs
+`faster-whisper`; the cloud path needs your own Google OAuth client JSON at
+`youtube_transcript_credentials.json`.
+
+### Two gotchas this package works around
+
+**yt-dlp returns HTTP 403 without a JavaScript runtime.** YouTube now requires
+one to solve its signature parameters. The tool always passes
+`--js-runtimes node --remote-components ejs:github`, so a bare
+`yt-dlp -x <url>` fails while this package succeeds. If you call yt-dlp by hand,
+add those flags.
+
+**`faster-whisper` aborts the process with `OMP: Error #15`.** Loading both
+torch and ctranslate2 in one process trips a duplicate-OpenMP-runtime check that
+kills the interpreter. Recognition therefore runs in a child process with
+`KMP_DUPLICATE_LIB_OK=TRUE`, and the parent never imports `faster-whisper`.
+
+---
+
 ## License
 
 MIT
