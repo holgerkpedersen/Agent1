@@ -123,6 +123,8 @@ def _run_cli(args: list[str]) -> str:
             [cli, *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=CLI_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
