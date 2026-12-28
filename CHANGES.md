@@ -1,3 +1,58 @@
+## 2026-12-28 - feat(skills): linkedin-job-apply runbook plus three live job targets
+
+**Change**: new workspace skill `skills/linkedin-job-apply/` that turns "find N
+jobs and apply for them" into a repeatable procedure, and the ledger
+`docs/job-targets.md` holding the three postings picked for the user.
+
+- **`skills/linkedin-job-apply/SKILL.md`** — discovery via the public guest API
+  (no login), the login wall on the apply anchor plus the two ways around it
+  (external ATS host in the description, Easy Apply on a throwaway logged-in
+  profile), the CV/cover-note keywords to re-use, the ledger contract, and the
+  6-step run order.
+- **`skills/linkedin-job-apply/search_jobs.py`** — `search` and `detail`
+  subcommands over `https://dk.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search`
+  and the posting page. Browser `User-Agent` (the default `Python-urllib` agent
+  gets an empty body), `429` backoff `10 s * attempt`, closed-posting markers,
+  ATS host detection, `--json` on both subcommands.
+- **`docs/job-targets.md`** (new) — the ledger: one row per posting with its
+  LinkedIn URL, the match keywords copied out of the description, deadlines
+  and contacts, a verification log, and the backup pool seen in the same search.
+- **`tests/test_linkedin_job_apply_skill.py`** (new, 13 tests) — discovery and
+  index presence, trigger matching on five phrasings of a job-application
+  request, the runbook body fitting one `read_skill` page, the card regexes on
+  multi-line markup, the dataclass defaults, and the ledger's three URLs.
+
+**Discovery is unauthenticated on purpose**: the guest search endpoint and
+public posting pages return the same cards and description text a logged-out
+browser sees, so no credential ever touches the workspace. Only the apply step
+needs a session, and that runs on a throwaway persistent profile the user logs
+into themselves — never the user's own Chrome profile.
+
+**Card parsing needed `re.S`**: every field in a result card (`base-search-card__title`,
+`hidden-nested-link`, `job-search-card__location`, `job-posting-benefits__text`)
+wraps over several lines, so a non-DOTALL `_first(..., r"...(.*?)</")` matched
+the empty string only. Title, company, location and the "Rekrutterer aktivt"
+badge are now pinned by a test on inline card markup, so the regression cannot
+come back silently.
+
+**Why a throttled script and not a one-liner**: the machine is PowerShell, where
+nested quotes in a `python -c` URL query get mangled, and the guest endpoint
+answers `429` after roughly three fast requests. The module sleeps between
+pages and retries with backoff.
+
+**The apply click is not automated**: a submitted application is irreversible
+and carries the user's identity, so the runbook stops at review and hands the
+field values back to the user. Everything before that — search, liveness
+re-check, keyword extraction, ledger row — is automated.
+
+**Files**: `skills/linkedin-job-apply/SKILL.md` (new),
+`skills/linkedin-job-apply/search_jobs.py` (new), `docs/job-targets.md` (new),
+`tests/test_linkedin_job_apply_skill.py` (new).
+
+**Tests**: `python -m pytest tests/test_linkedin_job_apply_skill.py -q` ->
+13 passed; `python -m pytest tests/test_vendored_skills.py -q` -> 36 passed
+(the new skill directory neither lost nor broke an existing skill).
+
 ## 2026-12-27 - refactor(llm): split the NORMAL display layer out of `tool_loop.py`
 
 **Change**: second half of `docs/RUNTIME_CORPUS_RESEARCH.md` Finding 5 (the
