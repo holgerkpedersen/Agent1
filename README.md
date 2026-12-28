@@ -414,16 +414,24 @@ source first, so the common case needs no credentials and no compute:
 3. **Google Cloud Speech-to-Text** — opt-in via `--engine google`.
 
 ```bash
-python -m youtube_transcript https://www.youtube.com/watch?v=01vhav4Y_fg
+python -m youtube_transcript https://www.youtube.com/watch?v=FD6i0htqLew
 # -> [source: captions] 4124 words, written to youtube_transcript_out/transcript.txt
 
 python -m youtube_transcript <url> --engine captions        # never transcribe
 python -m youtube_transcript <url> --model small            # local ASR model size
 ```
 
-Requires `yt-dlp` and `ffmpeg` on PATH. The local-ASR path additionally needs
-`faster-whisper`; the cloud path needs your own Google OAuth client JSON at
-`youtube_transcript_credentials.json`.
+Install with `pip install -e .[youtube-transcript]` (plus `ffmpeg` on PATH);
+the local-ASR fallback additionally needs `pip install -e .[youtube-transcript-local]`.
+
+The cloud path needs your own Google OAuth client, supplied either as the
+`GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` environment variables
+or as `~/.youtube_transcript/config.json`
+(`{"client_id": ..., "client_secret": ...}`). The first `--engine google` run
+opens a browser for a one-time Google login; the access/refresh tokens are
+cached in `~/.youtube_transcript/google_token.json`, so every later run reuses
+them silently — you never log in again. See `docs/youtube_transcript.md` for
+the one-time OAuth setup.
 
 ### Two gotchas this package works around
 

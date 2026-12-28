@@ -236,5 +236,8 @@ _tmp_*
 durations.txt
 # YouTube transcript pipeline output (downloads, WAV chunks, transcripts) — runtime artifacts, never source
 youtube_transcript_out/
-# Google OAuth credentials — never commit
+# Google OAuth credentials — never commit.  The tool reads the OAuth client
+# ID/secret from env vars or ~/.youtube_transcript/config.json (outside the
+# repo); this entry is a safety net for anyone who drops a credentials file
+# into the repo by mistake.
 youtube_transcript_credentials.json

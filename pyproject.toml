@@ -70,6 +70,19 @@ strata-download = [
 rich = [
     "rich>=13.0",
 ]
+# YouTube transcript pipeline.  yt-dlp is invoked as a subprocess (never
+# imported) and faster-whisper is imported lazily inside the worker child, so
+# the package imports fine without either; the extras name what an actual run
+# needs.  requests is a hard top-level import of google_auth/transcribe, so it
+# must travel with the feature.
+youtube-transcript = [
+    "yt-dlp>=2024.0",
+    "requests>=2.31",
+]
+# Local speech recognition (faster-whisper) for the no-captions fallback.
+youtube-transcript-local = [
+    "faster-whisper>=1.0",
+]
 dev = [
     # The build backend named in [build-system].  tests/test_packaging_metadata.py
     # builds a real wheel with `pip wheel`; when setuptools is absent from this
@@ -140,6 +153,7 @@ include = [
     "fixcommand*",
     "performance_dashboard*",
     "benchmarks*",
+    "youtube_transcript*",
 ]
 exclude = ["tests*", "docs*", "scripts*", "*.mypy_cache*", "*.pytest_cache*", "*.ruff_cache*"]
 
@@ -213,6 +227,7 @@ source = [
     "benchmarks",
     "agent_dashboard",
     "agentic_bench",
+    "youtube_transcript",
 ]
 # interactive.py starts the REPL at import time (module-level side effects
 # via the agent shim), so it cannot be measured by import-time coverage.
