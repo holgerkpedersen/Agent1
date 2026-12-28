@@ -64,6 +64,7 @@ def _load_model_catalog() -> dict[str, Any]:
         "llama_base_url",
         "openrouter_api_base",
         "lemonade_base_url",
+        "magnitude_base_url",
     ):
         if not str(defaults.get(key) or "").strip():
             raise RuntimeError(f"model catalog must define '_defaults.{key}'")
@@ -161,6 +162,10 @@ DEFAULT_LLAMA_BASE_URL = _DEFAULTS["llama_base_url"]
 DEFAULT_OPENROUTER_API_BASE = _DEFAULTS["openrouter_api_base"]
 #: Local AMD Lemonade (NPU/iGPU) OpenAI-compatible endpoint.
 DEFAULT_LEMONADE_API_BASE = _DEFAULTS["lemonade_base_url"]
+#: Local Magnitude OpenAI-compatible endpoint.  Port 10100 was measured on
+#: the owner's machine (`magnitude status`); the URL is catalog data so a
+#: different install only edits model_catalog.json (or MAGNITUDE_API_URL).
+DEFAULT_MAGNITUDE_API_BASE = _DEFAULTS["magnitude_base_url"]
 
 MODEL_JSON_PATH = os.path.join(_MODEL_JSON_DIR, "model.json")
 CHAT_HISTORY_JSON_PATH = os.path.join(_MODEL_JSON_DIR, "chat_history.json")
@@ -523,6 +528,7 @@ __all__: list[str] = [
     "DEFAULT_OPENCODE_SERVER_URL",
     "DEFAULT_OPENCODE_ZEN_API_BASE",
     "DEFAULT_LEMONADE_API_BASE",
+    "DEFAULT_MAGNITUDE_API_BASE",
     "DEFAULT_LLAMA_BASE_URL",
     "DEFAULT_OPENROUTER_API_BASE",
     "DEFAULT_OPENROUTER_MODEL",

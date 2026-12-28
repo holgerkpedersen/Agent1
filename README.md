@@ -117,6 +117,9 @@ Type `quit` or `exit` to leave.
 | `kg show [section [key]]` | Print the knowledge graph, one section, or one key |
 | `kg diagram [section]` | Draw the knowledge graph as a UTF-8 tree diagram |
 | `kg remove <section> <key>` | Delete one knowledge-graph entry |
+| `transcript <url> [--text]` | Fetch a YouTube transcript and index it into semantic memory |
+| `transcript list` | List the videos indexed in this workspace |
+| `transcript show <url\|id>` | Show the stored memory lines for one video |
 | `workspace` | Show the root the agent works on, plus its alias |
 | `workspace <path>` | Switch to another root for the rest of the session |
 | `workspace reset` | Return to the resolved default root |
@@ -174,6 +177,43 @@ AGENT_LLM_PROVIDER=llama
 ```
 
 Default endpoint: `http://localhost:8080/v1`.
+
+### Magnitude (local, agent-first)
+
+[Magnitude](https://magnitude.ai) is an Apache-2.0 local inference server built
+for agent workloads. It exposes the standard OpenAI `/chat/completions`
+surface, so the agent talks to it like LM Studio or Lemonade — only the base
+URL differs.
+
+```
+AGENT_LLM_PROVIDER=magnitude
+```
+
+Default endpoint: `http://127.0.0.1:10100/inference/v1` (the port is measured,
+not assumed — the default lives in `model_catalog.json` as
+`_defaults.magnitude_base_url`, and `MAGNITUDE_API_URL` overrides it). Model ids
+are namespaced `magnitude/<id>`, e.g.
+`magnitude/local:qwen4-35b-a3b-q8_0:0d7649e60240`; the prefix is agent-side
+only and is stripped at the HTTP boundary. `model list` shows a
+`[magnitude]` block from the server's live catalog, and `model provider
+magnitude` switches to the first listed model.
+
+Set `AGENT_MAGNITUDE_MODEL` when the server is not running yet and the default
+must come from config instead of the live catalog.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAGNITUDE_API_URL` | `http://127.0.0.1:10100/inference/v1` | Server base URL |
+| `AGENT_MAGNITUDE_MODEL` | *(empty)* | Model used when none is named |
+| `MAGNITUDE_TIMEOUT` | 600 s | Per-request timeout — a cold model load measured 113 s |
+| `MAGNITUDE_MAX_RETRIES` | 3 | Retries on 429/5xx |
+| `MAGNITUDE_CTX_SIZE` | *(from server)* | Context window to use when the catalog is unreachable |
+
+Two behaviours worth knowing: `max_tokens` is capped at the model's real
+context window (read from `/models`), which prevents "max length" errors; and a
+reasoning model that spends its whole budget in `reasoning_content` and returns
+`content: null` has that reasoning recovered as the answer instead of ending
+the turn with `(no output)`.
 
 ### Failover chain
 
@@ -433,13 +473,22 @@ cached in `~/.youtube_transcript/google_token.json`, so every later run reuses
 them silently — you never log in again. See `docs/youtube_transcript.md` for
 the one-time OAuth setup.
 
-### Two gotchas this package works around
+### Three gotchas this package works around
 
 **yt-dlp returns HTTP 403 without a JavaScript runtime.** YouTube now requires
 one to solve its signature parameters. The tool always passes
 `--js-runtimes node --remote-components ejs:github`, so a bare
 `yt-dlp -x <url>` fails while this package succeeds. If you call yt-dlp by hand,
 add those flags.
+
+**YouTube answers HTTP 429 unless the request looks like a browser.** The tool
+adds `--impersonate chrome`, which needs the `curl_cffi` package (declared in
+the `youtube-transcript` extra). When that package is absent the flag is omitted
+rather than passed, because yt-dlp fails hard if `--impersonate` was requested
+and no target is available. A 429 that does arrive is a throttle, not a
+refusal: the download waits 2 s, 5 s, then 12 s and retries, and a caption
+request that is still rate-limited falls through to local ASR instead of
+aborting the run. Every other failure (403, dead URL) is reported at once.
 
 **`faster-whisper` aborts the process with `OMP: Error #15`.** Loading both
 torch and ctranslate2 in one process trips a duplicate-OpenMP-runtime check that

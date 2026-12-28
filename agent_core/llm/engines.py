@@ -37,6 +37,7 @@ DEVICE_CLOUD = "cloud"
 #: the intended accelerator — good enough to group parallel work).
 _PROVIDER_DEVICE: dict[str, str] = {
     "lemonade": DEVICE_NPU,
+    "magnitude": DEVICE_IGPU,
     "lmstudio": DEVICE_IGPU,
     "llama": DEVICE_IGPU,
     "opencode": DEVICE_CLOUD,

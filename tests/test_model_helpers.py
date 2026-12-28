@@ -1074,6 +1074,10 @@ class TestLmstudioSelectionPrecedence:
             lambda self, agent: [],
         )
         monkeypatch.setattr(
+            "agent_core.commands.model_cmd.ModelCommand._magnitude_catalog",
+            lambda self, agent: [],
+        )
+        monkeypatch.setattr(
             "agent_core.config.load_agent_settings",
             lambda: type(
                 "S",

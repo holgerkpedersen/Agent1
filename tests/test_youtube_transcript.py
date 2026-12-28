@@ -100,6 +100,53 @@ def test_download_audio_raises_on_failure(monkeypatch, tmp_path):
         audio.download_audio("https://youtu.be/x", tmp_path)
 
 
+def test_download_audio_retries_a_429(monkeypatch, tmp_path):
+    """The audio download shares the 429 throttle with the caption pass."""
+    from youtube_transcript import audio
+
+    calls: list[list[str]] = []
+    sleeps: list[float] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(
+                1, cmd, stderr="ERROR: HTTP Error 429: Too Many Requests"
+            )
+        (tmp_path / "video.mp3").write_bytes(b"fake")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(audio.subprocess, "run", fake_run)
+    monkeypatch.setattr(audio.time, "sleep", sleeps.append)
+
+    result = audio.download_audio("https://youtu.be/x", tmp_path)
+
+    assert result.name == "video.mp3"
+    assert len(calls) == 2
+    assert sleeps == [audio.BACKOFF_SECONDS[0]]
+
+
+def test_download_audio_does_not_retry_a_403(monkeypatch, tmp_path):
+    """A 403 is a refusal, not a throttle; retrying only wastes time."""
+    from youtube_transcript import audio
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        raise subprocess.CalledProcessError(
+            1, cmd, stderr="HTTP Error 403: Forbidden"
+        )
+
+    monkeypatch.setattr(audio.subprocess, "run", fake_run)
+    monkeypatch.setattr(audio.time, "sleep", lambda _s: None)
+
+    with pytest.raises(audio.AudioError, match="403"):
+        audio.download_audio("https://youtu.be/x", tmp_path)
+
+    assert len(calls) == 1
+
+
 # --------------------------------------------------------------------------
 # 2. Caption parsing
 # --------------------------------------------------------------------------
@@ -223,6 +270,227 @@ def test_download_subtitles_requests_one_language(tmp_path, monkeypatch):
     assert result, "the written .vtt must be returned"
     langs = [cmd[cmd.index("--sub-langs") + 1] for cmd in seen if "--sub-langs" in cmd]
     assert all(l == "en" for l in langs), f"expected single language, got {langs}"
+
+
+def test_download_subtitles_retries_a_429_then_succeeds(tmp_path, monkeypatch):
+    """A 429 is a throttle: wait and retry instead of dropping the video.
+
+    This is the exact yt-dlp output from the failing REPL run:
+    ``ERROR: Unable to download video subtitles for 'en': HTTP Error 429``.
+    """
+    calls: list[list[str]] = []
+    sleeps: list[float] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(
+                1,
+                cmd,
+                stderr=(
+                    "ERROR: Unable to download video subtitles for 'en': "
+                    "HTTP Error 429: Too Many Requests"
+                ),
+            )
+        (tmp_path / "v.en.vtt").write_text(_YTDLP_VTT, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(captions.subprocess, "run", fake_run)
+    monkeypatch.setattr(captions.time, "sleep", sleeps.append)
+
+    result = captions.download_subtitles("https://youtu.be/x", tmp_path, lang="en")
+
+    assert result, "the retry must produce the caption file"
+    assert len(calls) == 2, f"expected one retry, got {len(calls)} attempts"
+    assert sleeps == [captions.BACKOFF_SECONDS[0]]
+
+
+def test_download_subtitles_gives_up_after_the_backoff(tmp_path, monkeypatch):
+    """A 429 that never clears must surface, not loop forever."""
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        raise subprocess.CalledProcessError(
+            1, cmd, stderr="ERROR: HTTP Error 429: Too Many Requests"
+        )
+
+    monkeypatch.setattr(captions.subprocess, "run", fake_run)
+    monkeypatch.setattr(captions.time, "sleep", lambda _s: None)
+
+    with pytest.raises(CaptionError, match="429"):
+        captions.download_subtitles("https://youtu.be/x", tmp_path, lang="en")
+
+    assert len(calls) == len(captions.BACKOFF_SECONDS) + 1, (
+        f"one attempt per backoff plus the final one, got {len(calls)}"
+    )
+
+
+def test_download_subtitles_tries_auto_after_uploaded_pass_fails(
+    tmp_path, monkeypatch
+):
+    """A failing ``--write-subs`` pass must not skip ``--write-auto-subs``.
+
+    Most videos carry no uploaded captions, so that first pass failing is the
+    normal path to the auto-generated track.
+    """
+    seen: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd)
+        if "--write-subs" in cmd:
+            raise subprocess.CalledProcessError(1, cmd, stderr="no subtitles")
+        (tmp_path / "v.en.vtt").write_text(_YTDLP_VTT, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(captions.subprocess, "run", fake_run)
+
+    result = captions.download_subtitles("https://youtu.be/x", tmp_path, lang="en")
+
+    assert result, "auto captions must be fetched after the uploaded pass fails"
+    assert ["--write-auto-subs" in cmd for cmd in seen] == [False, True]
+
+
+def test_non_429_failure_is_not_retried(tmp_path, monkeypatch):
+    """Retrying a 403 only delays the message; only 429 is a throttle."""
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        raise subprocess.CalledProcessError(
+            1, cmd, stderr="ERROR: HTTP Error 403: Forbidden"
+        )
+
+    monkeypatch.setattr(captions.subprocess, "run", fake_run)
+    monkeypatch.setattr(captions.time, "sleep", lambda _s: None)
+
+    assert captions.download_subtitles("https://youtu.be/x", tmp_path) == []
+    # one attempt per pass (uploaded, auto) and no retry for either
+    assert len(calls) == 2
+
+
+def test_get_transcript_falls_back_to_asr_when_captions_are_rate_limited(
+    tmp_path, monkeypatch
+):
+    """A 429 on the caption pass must reach the local Whisper fallback.
+
+    Before the fix the CaptionError escaped ``get_transcript``, so the run
+    died with "HTTP Error 429" instead of transcribing the audio locally.
+    """
+
+    def fake_download(url, outdir, **kwargs):
+        raise CaptionError(
+            "yt-dlp failed: ERROR: Unable to download video subtitles for "
+            "'en': HTTP Error 429: Too Many Requests"
+        )
+
+    def fake_audio(url, outdir, **kwargs):
+        p = Path(outdir) / "v.mp3"
+        p.write_bytes(b"fake")
+        return p
+
+    monkeypatch.setattr(pipeline, "download_subtitles", fake_download)
+    monkeypatch.setattr("youtube_transcript.audio.download_audio", fake_audio)
+    monkeypatch.setattr(pipeline, "transcribe_file", lambda *a, **k: "asr words")
+
+    result = pipeline.get_transcript(
+        "https://youtu.be/x", workdir=tmp_path, engine="auto"
+    )
+
+    assert result.source == "local-whisper"
+    assert result.text == "asr words"
+    assert any("429" in note for note in result.notes)
+
+
+def test_get_transcript_captions_only_still_reports_the_429(tmp_path, monkeypatch):
+    """``engine='captions'`` asks for captions only, so the limit must raise."""
+
+    def fake_download(url, outdir, **kwargs):
+        raise CaptionError("yt-dlp failed: HTTP Error 429: Too Many Requests")
+
+    monkeypatch.setattr(pipeline, "download_subtitles", fake_download)
+
+    with pytest.raises(CaptionError, match="429"):
+        pipeline.get_transcript(
+            "https://youtu.be/x", workdir=tmp_path, engine="captions"
+        )
+
+
+def test_is_rate_limit_matches_the_yt_dlp_wording():
+    from youtube_transcript.ytdlp_flags import is_rate_limit
+
+    assert is_rate_limit(
+        "ERROR: Unable to download video subtitles for 'en': "
+        "HTTP Error 429: Too Many Requests"
+    )
+    assert is_rate_limit("too many requests")
+    assert not is_rate_limit("ERROR: HTTP Error 403: Forbidden")
+
+
+def test_network_flags_include_impersonation_when_available(monkeypatch):
+    """curl_cffi present -> ``--impersonate`` goes on the command line."""
+    from youtube_transcript import ytdlp_flags
+
+    monkeypatch.setattr(ytdlp_flags, "impersonate_target", lambda: "chrome")
+
+    flags = ytdlp_flags.network_flags()
+
+    assert "--impersonate" in flags
+    assert flags[flags.index("--impersonate") + 1] == "chrome"
+    # the JS challenge flags must survive alongside it
+    assert "--js-runtimes" in flags and "--remote-components" in flags
+
+
+def test_network_flags_omit_impersonation_without_curl_cffi(monkeypatch):
+    """No curl_cffi -> the flag is dropped, or yt-dlp fails outright.
+
+    yt-dlp prints "no impersonate target is available" and exits when
+    ``--impersonate`` is passed but the dependency is missing, so the flag
+    must be conditional.
+    """
+    from youtube_transcript import ytdlp_flags
+
+    monkeypatch.setattr(ytdlp_flags, "impersonate_target", lambda: None)
+
+    flags = ytdlp_flags.network_flags()
+
+    assert "--impersonate" not in flags
+    assert "--js-runtimes" in flags
+
+
+def test_impersonate_target_probes_curl_cffi(monkeypatch):
+    """The probe must never import curl_cffi, only look it up."""
+    from youtube_transcript import ytdlp_flags
+
+    seen: list[str] = []
+
+    def fake_find_spec(name):
+        seen.append(name)
+        return object()
+
+    monkeypatch.setattr(ytdlp_flags.importlib.util, "find_spec", fake_find_spec)
+    assert ytdlp_flags.impersonate_target() == ytdlp_flags.IMPERSONATE_TARGET
+    assert seen == ["curl_cffi"]
+
+    monkeypatch.setattr(
+        ytdlp_flags.importlib.util, "find_spec", lambda _n: None
+    )
+    assert ytdlp_flags.impersonate_target() is None
+
+
+def test_youtube_transcript_extra_declares_curl_cffi():
+    """The 429 fix only works if the impersonation dependency ships."""
+    import tomllib
+
+    pyproject = tomllib.loads(
+        (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    extra = pyproject["project"]["optional-dependencies"]["youtube-transcript"]
+    names = [dep.split(">")[0].split("=")[0].strip() for dep in extra]
+    assert "curl_cffi" in names, (
+        "curl_cffi must be part of the youtube-transcript extra, otherwise "
+        "--impersonate can never be used and YouTube keeps answering 429"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -434,3 +702,78 @@ def test_get_transcript_captions_only_raises(tmp_path, monkeypatch):
 def test_transcript_word_count():
     t = pipeline.Transcript(text="one two three", source="captions")
     assert t.word_count == 3
+
+
+# --------------------------------------------------------------------------
+# 4. The requested language reaches Whisper in a code it accepts
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("EN", "en"),
+        ("en-US", "en"),
+        (" en_GB ", "en"),
+        ("DE", "de"),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_normalize_lang_accepts_what_users_type(raw, expected):
+    """``--lang EN`` is typed as readily as ``--lang en``."""
+    assert local_asr.normalize_lang(raw) == expected
+
+
+def test_transcribe_file_passes_only_a_lower_case_code(monkeypatch, tmp_path):
+    """faster-whisper rejects 'EN'; the child must never see an upper-case code."""
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"RIFF....WAVE")
+    seen: dict[str, object] = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.write_text(
+            json.dumps({"text": "hello from whisper", "language": "en"}),
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(local_asr.subprocess, "run", fake_run)
+    local_asr.transcribe_file(audio, language="EN", timeout=30)
+
+    cmd = list(seen["cmd"])
+    assert "--language" in cmd
+    assert cmd[cmd.index("--language") + 1] == "en"
+
+
+def test_get_transcript_normalizes_lang_for_the_asr_fallback(
+    tmp_path, monkeypatch
+):
+    """--lang EN must not leak into either the caption or the ASR call."""
+    seen: dict[str, object] = {}
+
+    def fake_download(url, outdir, **kwargs):
+        seen["caption_lang"] = kwargs.get("lang")
+        return []
+
+    def fake_audio(url, outdir, **kwargs):
+        p = Path(outdir) / "v.mp3"
+        p.write_bytes(b"fake")
+        return p
+
+    def fake_transcribe(path, **kwargs):
+        seen["asr_lang"] = kwargs.get("language")
+        return "transcribed words"
+
+    monkeypatch.setattr(pipeline, "download_subtitles", fake_download)
+    monkeypatch.setattr("youtube_transcript.audio.download_audio", fake_audio)
+    monkeypatch.setattr(pipeline, "transcribe_file", fake_transcribe)
+
+    result = pipeline.get_transcript(
+        "https://youtu.be/x", workdir=tmp_path, lang="EN", engine="auto"
+    )
+    assert seen["caption_lang"] == "en"
+    assert seen["asr_lang"] == "en"
+    assert result.language == "en"

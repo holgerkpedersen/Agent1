@@ -322,6 +322,9 @@ def _register_commands(registry: CommandRegistry) -> None:
     from agent_core.commands.doctor_cmd import DoctorCommand
 
     registry.register(DoctorCommand())
+    from agent_core.commands.transcript_cmd import TranscriptCommand
+
+    registry.register(TranscriptCommand())
 
 
 def _build_registry() -> CommandRegistry:

@@ -742,6 +742,31 @@ Use `--full` for the legacy "send everything" mode:
 
 Fuzzy matching works with partial names: `model 27b`, `model gemma`, `model laguna`.
 
+### Magnitude (local, agent-first server)
+
+`model list` shows one block per provider that answers. A running
+[Magnitude](https://magnitude.ai) server contributes a `[magnitude]` block read
+from its live `GET /models`, and its ids carry the `magnitude/` namespace so
+routing and persistence can tell them from LM Studio ids:
+
+```
+> model list
+  [magnitude]
+    1. magnitude/local:qwen4-35b-a3b-q8_0:0d7649e60240
+
+> model qwen4-35b          # fuzzy match, prefix added for you
+  Switched: laguna-s-2.1 -> magnitude/local:qwen4-35b-a3b-q8_0:0d7649e60240  (provider=magnitude)
+
+> model provider magnitude # switch, taking the first listed model
+```
+
+If the server is not running the block is simply absent (the listing never
+raises), and `model provider magnitude` reports the way out:
+`magnitude status`, or `AGENT_MAGNITUDE_MODEL` to name a default. The base URL
+is `model_catalog.json` data (`_defaults.magnitude_base_url`), overridable with
+`MAGNITUDE_API_URL`.
+
+
 **Auto-sync**: Running `model` without args automatically detects if the agent's configured model isn't loaded and switches to what LM Studio actually has in VRAM.
 
 **VRAM-aware**: `model load` tries to load directly. If LM Studio returns a space/memory error, it automatically unloads the current model and retries — no manual unload needed.
@@ -854,6 +879,48 @@ the agent keeps the graph in memory and writes the whole `knowledge_graph`
 key back at the end of every turn, overwriting an external seed. A running
 REPL picks the new graph up when it switches session (`session <name>` and
 back), because switching a session reloads memory from disk.
+
+### YouTube transcripts as memory
+
+`transcript` turns a YouTube video into ranked, citable memory lines. The
+`youtube_transcript` package could already download and transcribe a video, but
+the text died in a folder; the command closes the loop by distilling it into
+the semantic ledger, so `SEMANTIC MEMORY` cites the line that matches the
+question — with the video id and word offset to point back at.
+
+```
+> transcript https://www.youtube.com/watch?v=SJmD7LmDd1E
+Transcript: 4124 words, source: captions, language: en
+[transcript] Indexed video SJmD7LmDd1E: 12 memory lines (12 new)
+
+> transcript SJmD7LmDd1E --text        # also print the full text
+> transcript SJmD7LmDd1E --refresh     # ignore the cache, fetch again
+> transcript SJmD7LmDd1E --lang de     # caption/recognition language
+> transcript SJmD7LmDd1E --engine local   # captions | local | google | auto
+> transcript SJmD7LmDd1E --no-index    # cache the text, write no memory
+> transcript list                      # videos indexed in this workspace
+> transcript show SJmD7LmDd1E          # the stored memory lines
+```
+
+The cache is the point. Captions cost one HTTP request, but a local Whisper
+run cost 403 s on the reference video, so a repeat call reads
+`youtube_transcript_out/<id>.txt` and prints `Using cached transcript:` instead
+of paying that again. `--refresh` is the explicit opt-out. The text is
+transcribed once and chunked locally — no LLM sits between the transcript and
+the memory, so re-ingesting is free after the download.
+
+A transcript is far too long for a system prompt, so ingestion is bounded: the
+text is split into sentence chunks, scored by information density, and only the
+top `MAX_ENTRIES_PER_VIDEO` (12) chunks become ledger entries, emitted in
+transcript order so the injected block reads as a summary rather than a
+shuffle. Entries are written with `kind="transcript"` and an importance above
+`note`/`file` (0.5) but below `decision`/`error`. The knowledge graph gets
+exactly ONE entry for the whole collection — `facts/transcript_index`, holding
+every indexed video id and title on one bounded line — because the prompt block
+renders at most `MAX_KG_BLOCK_LINES` graph entries and drops the rest, so a
+fact per video would evict the curated `symbols/*` steering after roughly forty
+videos. `--max <n>` raises the per-video
+cap when a video deserves more lines.
 
 ---
 

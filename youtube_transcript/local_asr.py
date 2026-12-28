@@ -47,6 +47,24 @@ class TranscriptionError(RuntimeError):
     """Raised when local transcription fails."""
 
 
+def normalize_lang(lang: str | None) -> str | None:
+    """Return a Whisper-safe ISO language code for *lang*.
+
+    Callers pass the language through verbatim, and ``--lang EN`` is typed as
+    readily as ``--lang en``.  faster-whisper accepts only lower-case codes and
+    aborts the child process with ``'EN' is not a valid language code``, so the
+    conversion happens here — at the boundary that owns the constraint.
+    Region suffixes (``en-US``) are reduced to the base code, the only form
+    Whisper knows.  Empty input means "auto-detect" and becomes ``None``.
+    """
+    if lang is None:
+        return None
+    code = str(lang).strip().lower().replace("_", "-")
+    if not code:
+        return None
+    return code.split("-")[0]
+
+
 def is_available() -> bool:
     """Return True when faster-whisper can be imported in a child process.
 
@@ -89,6 +107,8 @@ def transcribe_file(
     audio_path = Path(audio_path)
     if not audio_path.is_file():
         raise TranscriptionError(f"audio file not found: {audio_path}")
+
+    language = normalize_lang(language)
 
     outdir = Path(outdir) if outdir is not None else audio_path.parent
     outdir.mkdir(parents=True, exist_ok=True)

@@ -50,6 +50,7 @@ class FakeModelCommand:
         llama=(),
         openrouter=(),
         lemonade=(),
+        magnitude=(),
         fail=frozenset(),
     ) -> None:
         self.lmstudio = list(lmstudio)
@@ -58,6 +59,7 @@ class FakeModelCommand:
         self.llama = list(llama)
         self.openrouter = list(openrouter)
         self.lemonade = list(lemonade)
+        self.magnitude = list(magnitude)
         self.fail = set(fail)
 
     def _check(self, name: str) -> None:
@@ -83,6 +85,10 @@ class FakeModelCommand:
     def _lemonade_catalog(self, agent):
         self._check("lemonade")
         return self.lemonade
+
+    def _magnitude_catalog(self, agent):
+        self._check("magnitude")
+        return self.magnitude
 
 
 LM_MODEL = {
@@ -238,6 +244,7 @@ def test_collect_catalog_orders_groups_consistently() -> None:
             llama=["llama-3"],
             openrouter=["or/model"],
             lemonade=["lemonade-model"],
+            magnitude=["magnitude/model"],
         ),
     )
     # With every provider populated, the order is exactly GROUP_ORDER.

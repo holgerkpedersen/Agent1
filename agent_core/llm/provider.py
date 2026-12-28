@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from agent_core.constants import (
     DEFAULT_LEMONADE_API_BASE,
+    DEFAULT_MAGNITUDE_API_BASE,
     DEFAULT_LLAMA_BASE_URL,
     DEFAULT_OPENCODE_API_BASE,
     DEFAULT_OPENCODE_MODEL,
@@ -30,7 +31,20 @@ _PROVIDER_TYPE_BY_CLASS = {
     "OpencodeProvider": "opencode",
     "OpenRouterProvider": "openrouter",
     "LemonadeProvider": "lemonade",
+    "MagnitudeProvider": "magnitude",
 }
+
+#: Every provider name the agent can route to.  One list, used by
+#: :func:`provider_for` and :func:`build_provider`, so adding a provider does
+#: not mean editing five hand-written tuples that can drift apart.
+KNOWN_PROVIDERS: tuple[str, ...] = (
+    "lmstudio",
+    "opencode",
+    "llama",
+    "openrouter",
+    "lemonade",
+    "magnitude",
+)
 
 
 def _provider_type(provider: Any) -> str:
@@ -255,23 +269,12 @@ def provider_for(
     for prefix, provider in ROUTER.items():
         if prefix in m:
             return provider
-    if persisted_provider in (
-        "lmstudio",
-        "opencode",
-        "llama",
-        "openrouter",
-        "lemonade",
-    ):
+    if persisted_provider in KNOWN_PROVIDERS:
         return persisted_provider
     # A chain entry may carry a per-entry model override ("opencode:model");
     # the provider part is everything before the first colon.
     provider_setting = provider_setting.split(":", 1)[0].strip()
-    return (
-        provider_setting
-        if provider_setting
-        in ("lmstudio", "opencode", "llama", "openrouter", "lemonade")
-        else "lmstudio"
-    )
+    return provider_setting if provider_setting in KNOWN_PROVIDERS else "lmstudio"
 
 
 def _split_entry(entry: str) -> tuple[str, str | None]:
@@ -463,6 +466,18 @@ def build_provider(
                 ),
             )
 
+        # Magnitude local inference server (OpenAI-compatible, iGPU/unified
+        # memory).  Model ids are namespaced ``magnitude/<id>``.
+        if provider_name == "magnitude":
+            from .magnitude_provider import MagnitudeProvider
+
+            return MagnitudeProvider(
+                model_name=eff or getattr(settings, "magnitude_model", "") or None,
+                api_url=getattr(
+                    settings, "magnitude_api_url", DEFAULT_MAGNITUDE_API_BASE
+                ),
+            )
+
         # Unknown entries fall back to LM Studio (the default provider).
         from .lmstudio import LMStudioProvider
 
@@ -497,8 +512,7 @@ def build_provider(
     if single:
         routed = (
             provider_override
-            if provider_override
-            in ("lmstudio", "opencode", "llama", "openrouter", "lemonade")
+            if provider_override in KNOWN_PROVIDERS
             else provider_for(model_name, chain[0], persisted_provider)
         )
         return _build_one(routed, None, user_explicit=True)
@@ -508,13 +522,7 @@ def build_provider(
     # the chain.  Only an explicit multi-provider chain builds a FailoverProvider.
     if len(chain) == 1:
         # An explicit override wins over prefix-based and persisted routing.
-        if provider_override in (
-            "lmstudio",
-            "opencode",
-            "llama",
-            "openrouter",
-            "lemonade",
-        ):
+        if provider_override in KNOWN_PROVIDERS:
             return _build_one(provider_override, None, user_explicit=True)
         # No override: the model prefix / persisted provider still selects the
         # concrete provider (e.g. an opencode-go name routes to opencode even
@@ -537,7 +545,7 @@ def build_provider(
     # only the tier that matches the user's model.
     ordered_entries = list(chain)
     explicit_entry: str | None = None
-    if provider_override in ("lmstudio", "opencode", "llama", "openrouter", "lemonade"):
+    if provider_override in KNOWN_PROVIDERS:
         matching = [
             e for e in ordered_entries if _provider_part(e) == provider_override
         ]

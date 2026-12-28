@@ -153,6 +153,7 @@ _GROUP_OF: Dict[str, str] = {
     "workspace": "session",
     "mode": "session",
     "display": "session",
+    "transcript": "session",
     "mcp": "system",
     "doctor": "system",
     "perf": "system",

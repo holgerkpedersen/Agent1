@@ -10,6 +10,7 @@ from .constants import (
     DEFAULT_LLM_CHAIN,
     DEFAULT_LEMONADE_API_BASE,
     DEFAULT_LLAMA_BASE_URL,
+    DEFAULT_MAGNITUDE_API_BASE,
     DEFAULT_JEV_MODEL,
     DEFAULT_OPENCODE_API_BASE,
     DEFAULT_OPENCODE_MODEL,
@@ -229,6 +230,23 @@ class AgentSettings:
     lemonade_model: str = field(
         default_factory=lambda: os.environ.get("AGENT_LEMONADE_MODEL", "")
     )
+    #: Magnitude local inference server (OpenAI-compatible) — an agent-first
+    #: server over the same unified memory the NPU/iGPU share.  When
+    #: ``AGENT_LLM_PROVIDER=magnitude`` (or a model is namespaced
+    #: ``magnitude/…``) the agent talks to it over /chat/completions.  Override
+    #: the base URL with ``MAGNITUDE_API_URL``.
+    magnitude_api_url: str = field(
+        default_factory=lambda: os.environ.get(
+            "MAGNITUDE_API_URL", DEFAULT_MAGNITUDE_API_BASE
+        )
+    )
+    #: Optional default Magnitude model (bare id, e.g.
+    #: ``local:qwen4-35b-a3b-q8_0:0d7649e60240``).  Used only when the user
+    #: switches to the magnitude provider without naming a model; the live
+    #: catalog is preferred.  Override with ``AGENT_MAGNITUDE_MODEL``.
+    magnitude_model: str = field(
+        default_factory=lambda: os.environ.get("AGENT_MAGNITUDE_MODEL", "")
+    )
     #: Default opencode-zen FREE model used for catalog listing / probing
     #: (keyless tier — no API key needed).  NO specific model is hardcoded (a
     #: machine/account may not have it); when unset we construct the keyless
@@ -324,7 +342,14 @@ class AgentSettings:
         _validate_settings(self)
 
 
-_LLM_PROVIDERS = ("lmstudio", "opencode", "llama", "openrouter", "lemonade")
+_LLM_PROVIDERS = (
+    "lmstudio",
+    "opencode",
+    "llama",
+    "openrouter",
+    "lemonade",
+    "magnitude",
+)
 
 #: Special chain keyword: resolves at build time to the cheapest paid
 #: ``opencode-go/<id>`` model from the price table (see

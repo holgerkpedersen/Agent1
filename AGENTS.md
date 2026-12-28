@@ -272,6 +272,22 @@ is being extended to audit its own file effects (self-improvement).
   `http://localhost:13305/api/v1`, override `LEMONADE_API_URL`; optional default
   model `AGENT_LEMONADE_MODEL`). Install/run with `lemonade run <model>`
   (lemonade-server.ai). Tests: `tests/test_lemonade_provider.py` (26).
+- `agent_core/llm/magnitude_provider.py` — Magnitude (Apache-2.0 local,
+  agent-first server) provider. Standard OpenAI `/chat/completions`, so it is
+  addressed like LM Studio — only the base URL differs. Model ids are namespaced
+  `magnitude/<id>` (agent-side only; `_http_model_id` strips it at the HTTP
+  boundary), `model list` shows a `[magnitude]` block read from the LIVE
+  `GET /models`, and `model <name>` / `model provider magnitude` switch to it.
+  Base URL is catalog data — `model_catalog.json` `_defaults.magnitude_base_url`
+  (default `http://127.0.0.1:10100/inference/v1`, override `MAGNITUDE_API_URL`)
+  read into `DEFAULT_MAGNITUDE_API_BASE`; `_routing.magnitude` sits BEFORE the
+  LM Studio family keys so `magnitude/qwen…` is not hijacked. `max_tokens` is
+  capped at the served context window, and a reasoning-only answer
+  (`content: null` + `reasoning_content`) is recovered instead of degrading to
+  `(no output)`. A cold model load measured 113 s, so a "not loaded yet" error
+  says so. Retries cover 429/5xx only; a permanent 4xx is reported at once and
+  does not burn the failover gate. `KNOWN_PROVIDERS` in `llm/provider.py` is the
+  ONE provider-name list. Tests: `tests/test_magnitude_provider.py` (52).
 - `agent_core/llm/engines.py` — engine/accelerator abstraction: a named engine
   (`npu`→lemonade, `igpu`→lmstudio, `llama`, `cloud`→opencode/openrouter) maps
   to a provider + `device`; `resolve_engines` picks one model per engine from

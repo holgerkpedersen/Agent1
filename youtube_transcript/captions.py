@@ -25,7 +25,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from .ytdlp_flags import BACKOFF_SECONDS, is_rate_limit, network_flags
 
 #: yt-dlp writes auto-captions as ``<id>.<lang>.vtt``; a video can carry many
 #: languages, so the caller picks one and we glob for whatever it produced.
@@ -34,7 +37,6 @@ _VTT_SUFFIXES = (".vtt", ".srt")
 _TIMING_TAG = re.compile(r"<[^<>]*>")
 _SRT_CUE_NUMBER = re.compile(r"^\d+$")
 _TIMESTAMP_LINE = re.compile(r"-->")
-
 
 class CaptionError(RuntimeError):
     """Raised when caption retrieval or parsing fails."""
@@ -72,6 +74,24 @@ def _run(cmd: list[str], *, timeout: int) -> str:
     return (proc.stdout or "") + (proc.stderr or "")
 
 
+def _run_with_retry(cmd: list[str], *, timeout: int) -> str:
+    """Run *cmd*, retrying while YouTube answers ``HTTP 429``.
+
+    A 429 is a throttle, not a refusal: it clears by itself after a pause, so
+    giving up on the first one throws away a transcript that was one retry
+    away.  Every other failure is reported immediately — retrying a 403 or a
+    dead URL only wastes the caller's time.
+    """
+    for delay in BACKOFF_SECONDS:
+        try:
+            return _run(cmd, timeout=timeout)
+        except CaptionError as exc:
+            if not is_rate_limit(str(exc)):
+                raise
+            time.sleep(delay)
+    return _run(cmd, timeout=timeout)
+
+
 def list_subtitles(
     url: str,
     *,
@@ -85,7 +105,13 @@ def list_subtitles(
     empty list when the video has no captions at all, or when yt-dlp cannot be
     reached — callers treat "unknown" and "none" the same way: fall back to ASR.
     """
-    cmd = [*_yt_dlp_command(), "--list-subs", "--no-playlist", url]
+    cmd = [
+        *_yt_dlp_command(),
+        "--list-subs",
+        "--no-playlist",
+        *network_flags(),
+        url,
+    ]
     try:
         proc = subprocess.run(
             cmd,
@@ -137,13 +163,18 @@ def download_subtitles(
     A single language is requested at a time on purpose: asking for a family
     like ``en.*`` makes yt-dlp fetch several variants and one of them can fail
     with HTTP 429, aborting the whole run even though the wanted file landed.
+
+    Only a *rate limit* that survives the retries is raised: most videos carry
+    no uploaded captions at all, so yt-dlp failing on ``--write-subs`` is the
+    normal path to ``--write-auto-subs`` and must not abort the run.  Raise
+    only when the throttle would fail the auto-caption pass too — otherwise
+    the caller would never reach its fallback engine.
     """
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
-    for write_flag in (("--write-subs", False), ("--write-auto-subs", auto)):
-        flag, required = write_flag
-        if not flag:
+    for flag in ("--write-subs", "--write-auto-subs"):
+        if flag == "--write-auto-subs" and not auto:
             continue
         cmd = [
             *_yt_dlp_command(),
@@ -152,16 +183,19 @@ def download_subtitles(
             "--sub-langs",
             lang,
             "--no-playlist",
+            *network_flags(),
             "--output",
             str(outdir / "%(id)s.%(ext)s"),
             url,
         ]
         try:
-            _run(cmd, timeout=timeout)
-        except CaptionError:
-            if required:
+            _run_with_retry(cmd, timeout=timeout)
+        except CaptionError as exc:
+            # A rate limit outlives the retries, so the auto pass would hit it
+            # too: report it.  Anything else means this track is not offered —
+            # keep going to the next pass, then to the fallback engine.
+            if is_rate_limit(str(exc)):
                 raise
-            # Uploaded captions missing is the common case; keep going to ASR.
             continue
 
         found = [

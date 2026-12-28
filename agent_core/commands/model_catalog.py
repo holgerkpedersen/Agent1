@@ -62,6 +62,7 @@ GROUP_ORDER: tuple[str, ...] = (
     "llama",
     "openrouter",
     "lemonade",
+    "magnitude",
 )
 
 #: Human labels for the group headers.
@@ -72,6 +73,7 @@ GROUP_TITLES: Dict[str, str] = {
     "llama": "llama.cpp",
     "openrouter": "OpenRouter",
     "lemonade": "Lemonade (NPU)",
+    "magnitude": "Magnitude (local)",
 }
 
 #: What to do when the ACTIVE provider serves nothing.  Other empty providers
@@ -83,6 +85,7 @@ GROUP_HINTS: Dict[str, str] = {
     "llama": "llama-server not reachable — start it",
     "openrouter": "set OPENROUTER_API_KEY",
     "lemonade": "start it: 'lemonade run <model>'",
+    "magnitude": "start it: 'magnitude start' (port 10100)",
 }
 
 #: Serialises collection: two dashboard requests must not double-fetch.
@@ -229,6 +232,7 @@ def collect_catalog(
         ("llama", lambda: (cmd._llama_catalog(agent),)),
         ("openrouter", lambda: (cmd._openrouter_catalog(agent),)),
         ("lemonade", lambda: (cmd._lemonade_catalog(agent),)),
+        ("magnitude", lambda: (cmd._magnitude_catalog(agent),)),
     )
     for provider, fetch in fetchers:
         try:

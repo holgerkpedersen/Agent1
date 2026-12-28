@@ -78,6 +78,11 @@ rich = [
 youtube-transcript = [
     "yt-dlp>=2024.0",
     "requests>=2.31",
+    # TLS impersonation (``--impersonate chrome``): without it YouTube
+    # throttles the machine with HTTP 429 and yt-dlp warns that "no
+    # impersonate target is available".  ytdlp_flags.network_flags() probes
+    # for it with find_spec and simply omits the flag when it is absent.
+    "curl_cffi>=0.7",
 ]
 # Local speech recognition (faster-whisper) for the no-captions fallback.
 youtube-transcript-local = [

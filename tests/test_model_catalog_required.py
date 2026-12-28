@@ -42,6 +42,7 @@ def _valid_catalog() -> dict:
             "llama_base_url": "http://127.0.0.1:8080/v1",
             "openrouter_api_base": "https://example.invalid/api/v1",
             "lemonade_base_url": "http://localhost:13305/api/v1",
+            "magnitude_base_url": "http://127.0.0.1:8088/v1",
         },
         "_routing": {"model-a": "lmstudio", "opencode": "opencode"},
         "_zen_free_tier_prefixes": ["opencode-zen/", "zen/"],
@@ -132,6 +133,7 @@ class TestCatalogLoader:
             "llama_base_url",
             "openrouter_api_base",
             "lemonade_base_url",
+            "magnitude_base_url",
         ],
     )
     def test_missing_endpoint_url_raises(self, tmp_path, monkeypatch, key):

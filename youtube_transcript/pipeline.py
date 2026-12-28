@@ -23,7 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .captions import CaptionError, download_subtitles, subtitle_to_text
-from .local_asr import TranscriptionError, transcribe_file
+from .local_asr import (
+    TranscriptionError,
+    normalize_lang,
+    transcribe_file,
+)
 
 
 @dataclass(frozen=True)
@@ -65,15 +69,26 @@ def get_transcript(
     :class:`TranscriptionError` when the chosen engine fails.
     """
     notes: list[str] = []
+    lang = normalize_lang(lang) or "en"
     outdir = (
         Path(workdir)
         if workdir is not None
         else Path(tempfile.mkdtemp(prefix="yt_tr_"))
     )
 
-    caption_files = download_subtitles(
-        url, outdir, lang=lang, timeout=min(timeout, 180)
-    )
+    try:
+        caption_files = download_subtitles(
+            url, outdir, lang=lang, timeout=min(timeout, 180)
+        )
+    except CaptionError as exc:
+        # A rate-limited caption request still means "no captions right now",
+        # which is exactly the case the fallback engine exists for.  Only an
+        # explicit caption-only request is allowed to fail here.
+        if engine == "captions":
+            raise
+        notes.append(f"captions unavailable ({exc}); falling back to transcription")
+        caption_files = []
+
     if caption_files:
         text = subtitle_to_text(caption_files[0]).strip()
         if text:

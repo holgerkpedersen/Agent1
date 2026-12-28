@@ -8,14 +8,13 @@ import sys
 from dataclasses import dataclass
 
 from .base import Command, read_input
+from .model_catalogs import CatalogFetchMixin
 from agent_core.config import lmstudio_base_url, load_agent_settings
 from agent_core.constants import (
     DEFAULT_LEMONADE_API_BASE,
     DEFAULT_LLAMA_BASE_URL,
     DEFAULT_OPENCODE_API_BASE,
     DEFAULT_OPENCODE_SERVER_URL,
-    DEFAULT_OPENROUTER_API_BASE,
-    DEFAULT_OPENROUTER_MODEL,
     KNOWN_MODELS,
     persist_model_choice,
 )
@@ -113,7 +112,7 @@ class _PickerEntry:
     meta: Any = None
 
 
-class ModelCommand(Command):
+class ModelCommand(CatalogFetchMixin, Command):
     """Manage LLM models via the LM Studio REST API."""
 
     #: ``/model`` with no arguments shows a numbered picker, but ``_handle_bare``
@@ -348,103 +347,6 @@ class ModelCommand(Command):
     #  List
     # ------------------------------------------------------------------
 
-    def _llama_catalog(self, agent: "Agent") -> list[str]:
-        """Return llama.cpp model ids (namespaced llama/<id>).
-
-        Uses the agent's real LlamaProvider when it is active (so the
-        list reflects what chat uses), otherwise a freshly built one from
-        settings.llama_base_url.  Returns [] on any failure.
-        """
-        from agent_core.llm.llama_provider import LlamaProvider
-
-        provider = getattr(getattr(agent, "llm", None), "_provider", None)
-        if type(provider).__name__ == "LlamaProvider":
-            try:
-                return list(provider.list_models())
-            except Exception:
-                return []
-        try:
-            from agent_core.config import load_agent_settings
-
-            s = load_agent_settings()
-            return list(
-                LlamaProvider(
-                    api_url=getattr(s, "llama_base_url", DEFAULT_LLAMA_BASE_URL)
-                ).list_models()
-            )
-        except Exception:
-            return []
-
-    def _openrouter_catalog(self, agent: "Agent", free_only: bool = True) -> list[str]:
-        """Return OpenRouter model ids (namespaced openrouter/<id>).
-
-        Uses the agent's real OpenRouterProvider when it is active (so the
-        list reflects what chat uses), otherwise a freshly built one from
-        settings.  Returns [] on any failure so listing never crashes.
-
-        *free_only* defaults to True — the owner only uses the free tier, so
-        `model list` shows free models only; `model openrouter --all` passes
-        False to fetch the complete (paid + free) catalog.
-        """
-        from agent_core.llm.openrouter_provider import OpenRouterProvider
-
-        provider = getattr(getattr(agent, "llm", None), "_provider", None)
-        if type(provider).__name__ == "OpenRouterProvider":
-            try:
-                return list(provider.list_models(free_only=free_only))
-            except Exception:
-                return []
-        try:
-            from agent_core.config import load_agent_settings
-
-            s = load_agent_settings()
-            return list(
-                OpenRouterProvider(
-                    model_name=getattr(s, "openrouter_model", DEFAULT_OPENROUTER_MODEL),
-                    api_url=getattr(
-                        s, "openrouter_api_url", DEFAULT_OPENROUTER_API_BASE
-                    ),
-                    api_key=getattr(s, "openrouter_api_key", ""),
-                ).list_models(free_only=free_only)
-            )
-        except Exception:
-            return []
-
-    def _lemonade_catalog(self, agent: "Agent") -> list[str]:
-        """Return Lemonade/NPU model ids (namespaced ``lemonade/<id>``).
-
-        Uses the agent's real LemonadeProvider when it is active (possibly
-        wrapped in a FailoverProvider), otherwise a freshly built one from
-        settings.  Returns ``[]`` on any failure so listing never crashes.
-        """
-        from agent_core.llm.lemonade_provider import LemonadeProvider
-
-        provider = getattr(getattr(agent, "llm", None), "_provider", None)
-        if type(provider).__name__ == "FailoverProvider":
-            provider = next(
-                (
-                    p
-                    for p in getattr(provider, "providers", [])
-                    if type(p).__name__ == "LemonadeProvider"
-                ),
-                None,
-            )
-        if type(provider).__name__ == "LemonadeProvider":
-            try:
-                return list(provider.list_models())
-            except Exception:
-                return []
-        try:
-            from agent_core.config import load_agent_settings
-
-            s = load_agent_settings()
-            return list(
-                LemonadeProvider(
-                    api_url=getattr(s, "lemonade_api_url", DEFAULT_LEMONADE_API_BASE),
-                ).list_models()
-            )
-        except Exception:
-            return []
 
     async def _handle_bare(
         self, agent: "Agent", force_interactive: bool = False, show_zen: bool = False
@@ -549,6 +451,18 @@ class ModelCommand(Command):
                     number=0,
                     label=str(key),
                     provider="lemonade",
+                    value=str(key),
+                    current=str(key) == current,
+                )
+            )
+
+        # ---- magnitude (local) ----
+        for key in self._magnitude_catalog(agent):
+            entries.append(
+                _PickerEntry(
+                    number=0,
+                    label=str(key),
+                    provider="magnitude",
                     value=str(key),
                     current=str(key) == current,
                 )
@@ -1095,6 +1009,26 @@ class ModelCommand(Command):
             print(f"  Switched: {old} -> {query}  (provider=lemonade, NPU)")
             return
 
+        # Magnitude local models, e.g. "magnitude/ggml-org/gemma-4-e4b-it".
+        # The model id is namespaced with "magnitude/" so provider routing /
+        # persistence agree; the prefix is stripped at the HTTP boundary.
+        if lowered.startswith("magnitude/"):
+            old = agent.llm.model_name
+            if query == old:
+                print(f"  Already using: {query}")
+                return
+            from agent_core.config import load_agent_settings
+            from agent_core.llm.provider import build_provider
+
+            settings = load_agent_settings()
+            agent.llm._provider = build_provider(
+                settings, query, provider_override="magnitude"
+            )
+            agent.llm.model_name = query
+            persist_model_choice(query, provider="magnitude")
+            print(f"  Switched: {old} -> {query}  (provider=magnitude)")
+            return
+
         # OpenRouter hosted models, e.g. "openrouter/anthropic/claude-3.5-haiku".
         # The openrouter-go/ prefix is also accepted as an alias for openrouter/.
         if lowered.startswith("openrouter/") or lowered.startswith("openrouter-go/"):
@@ -1314,10 +1248,12 @@ class ModelCommand(Command):
             )
             return
 
-        if provider not in ("lmstudio", "opencode", "llama", "openrouter", "lemonade"):
+        from agent_core.llm.provider import KNOWN_PROVIDERS
+
+        if provider not in KNOWN_PROVIDERS:
             print(
                 f"  Unknown provider '{provider}'. Options: "
-                f"lmstudio, opencode, llama, openrouter, lemonade."
+                f"{', '.join(KNOWN_PROVIDERS)}."
             )
             return
 
@@ -1430,6 +1366,26 @@ class ModelCommand(Command):
                 print(f"  Switched: {old} -> {resolved}  (provider=llama)")
             return
 
+        # provider == "magnitude" — match against the live Magnitude catalog.
+        if provider == "magnitude":
+            mg_models = self._magnitude_catalog(agent)
+            q = self._resolve_magnitude_match(query, mg_models)
+            if q is None:
+                # Bare name — treat as a magnitude/<id> directly when it does not
+                # already carry the prefix (so a not-yet-listed model still works).
+                q = query if query.startswith("magnitude/") else f"magnitude/{query}"
+            old = agent.llm.model_name
+            if q == old:
+                print(f"  Already using: {q}")
+                return
+            agent.llm._provider = build_provider(
+                settings, q, provider_override="magnitude"
+            )
+            agent.llm.model_name = q
+            persist_model_choice(q, provider="magnitude")
+            print(f"  Switched: {old} -> {q}  (provider=magnitude)")
+            return
+
         # provider == "lemonade" — match against the live Lemonade (NPU) catalog.
         if provider == "lemonade":
             le_models = self._lemonade_catalog(agent)
@@ -1530,6 +1486,8 @@ class ModelCommand(Command):
 
     async def _handle_provider(self, args: list[str], agent: "Agent") -> None:
         """`model provider [lmstudio|opencode]` — show or switch the provider."""
+        from agent_core.llm.provider import KNOWN_PROVIDERS
+
         if not args:
             from agent_core.config import load_agent_settings
             from agent_core.llm.provider import provider_for
@@ -1542,14 +1500,14 @@ class ModelCommand(Command):
             )
             print(f"  Provider: {current}  (model: {agent.llm.model_name})")
             print(f"  Persisted provider: {persisted_provider or '(auto)'}")
-            print("  Providers: lmstudio | opencode | llama | openrouter | lemonade")
+            print(f"  Providers: {' | '.join(KNOWN_PROVIDERS)}")
             print("  Switch: model provider <name>  |  model <name> -p <name>")
             return
 
         target = args[0].strip().lower()
-        if target not in ("lmstudio", "opencode", "llama", "openrouter", "lemonade"):
+        if target not in KNOWN_PROVIDERS:
             print(f"  Unknown provider '{target}'.")
-            print("  Options: lmstudio, opencode, llama, openrouter, lemonade")
+            print(f"  Options: {', '.join(KNOWN_PROVIDERS)}")
             return
 
         from agent_core.constants import load_model_json, persist_model_choice
@@ -1591,6 +1549,23 @@ class ModelCommand(Command):
                 print(
                     "  No Lemonade/NPU models available — start the server "
                     "(`lemonade run <model>`) or set AGENT_LEMONADE_MODEL."
+                )
+                return
+        elif target == "magnitude":
+            mg_models = self._magnitude_catalog(agent)
+            model = (
+                mg_models[0]
+                if mg_models
+                else (
+                    f"magnitude/{settings.magnitude_model}"
+                    if settings.magnitude_model
+                    else ""
+                )
+            )
+            if not model:
+                print(
+                    "  No Magnitude models available — start the server "
+                    "(`magnitude status`) or set AGENT_MAGNITUDE_MODEL."
                 )
                 return
         elif target == "opencode":
@@ -2208,6 +2183,38 @@ class ModelCommand(Command):
         matches = difflib.get_close_matches(query, tails, n=1, cutoff=0.3)
         if matches:
             for m in lemonade_models:
+                if m.split("/", 1)[-1] == matches[0]:
+                    return str(m)
+        return None
+
+    def _resolve_magnitude_match(
+        self, query: str, magnitude_models: list[str]
+    ) -> str | None:
+        """Fuzzy-match *query* against the Magnitude catalog.
+
+        Same precedence as the lemonade/openrouter matchers (exact, substring,
+        difflib) but against ``magnitude/<id>`` names, so a bare Magnitude id
+        resolves to the namespaced one.
+        """
+        if not query or not magnitude_models:
+            return None
+        qlo = query.strip().lower()
+        if qlo.startswith("magnitude/"):
+            qlo = qlo[len("magnitude/") :]
+
+        # Exact on the bare id
+        for m in magnitude_models:
+            if qlo == m.lower() or qlo == m.lower().split("/", 1)[-1]:
+                return str(m)
+        # Substring on the bare id
+        sub = [m for m in magnitude_models if qlo in m.lower().split("/", 1)[-1]]
+        if len(sub) == 1:
+            return str(sub[0])
+        # difflib on bare ids
+        tails = [m.split("/", 1)[-1] for m in magnitude_models]
+        matches = difflib.get_close_matches(query, tails, n=1, cutoff=0.3)
+        if matches:
+            for m in magnitude_models:
                 if m.split("/", 1)[-1] == matches[0]:
                     return str(m)
         return None

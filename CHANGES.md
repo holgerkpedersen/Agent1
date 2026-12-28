@@ -53,6 +53,205 @@ re-check, keyword extraction, ledger row — is automated.
 13 passed; `python -m pytest tests/test_vendored_skills.py -q` -> 36 passed
 (the new skill directory neither lost nor broke an existing skill).
 
+## 2026-12-28 - feat(transcript): YouTube transcript command that feeds the semantic ledger
+
+**Change**: new `transcript` REPL command plus `agent_core/youtube_knowledge.py`.
+`youtube_transcript` could already download and transcribe a video, but the text
+died in a folder, so nothing the agent said could cite it. The command closes
+the loop: it fetches the transcript (cached), distils it into ranked semantic
+ledger entries, and adds one `facts` knowledge-graph entry naming the video.
+
+- **`agent_core/youtube_knowledge.py`** (new) — the pure distiller:
+  `parse_video_id`, `split_sentences`, `chunk_sentences`, `_clip_to_cap`,
+  `transcript_entries`, `ingest_transcript`, `entries_for_video`, and the
+  transcript cache (`cached_transcript_path`, `save_transcript_cache`,
+  `load_transcript_cache`). No LLM in the path: text in, ledger entries out.
+- **`agent_core/commands/transcript_cmd.py`** (new) —
+  `TranscriptCommand` with the actions `ingest`, `list` and `show`, a
+  hand-rolled `_parse_args` (argparse would `SystemExit` the REPL on a bad
+  flag), and a lazy `youtube_transcript` import so REPL start-up pays nothing.
+- **`agent_core/cli/interactive.py`** — registers `TranscriptCommand()`
+  beside `kg`.
+- **`agent_core/commands/catalog.py`** — `"transcript": "session"`, so `help`,
+  the banner and the dashboard slash menu all see it.
+
+**Cost design**: captions cost one HTTP request, but a local Whisper run cost
+403 s on the reference video, so a repeat call reads
+`youtube_transcript_out/<id>.txt` and prints `Using cached transcript:` instead
+of paying that again; `--refresh` is the opt-out. A transcript is far too long
+for a system prompt, so ingestion is bounded — sentence chunks scored by
+information density, only the top `MAX_ENTRIES_PER_VIDEO` (12) kept, emitted in
+transcript order and clipped on a word boundary with an explicit `…`.
+
+**Lazy pipeline import**: `transcript_cmd._fetch` imports
+`youtube_transcript.pipeline.get_transcript` *inside the function*, not at module
+scope. That pipeline pulls in the ASR stack, so a module-level import would tax
+every REPL start-up for a command most sessions never call. A failure to fetch —
+including a missing extra, which surfaces as `ModuleNotFoundError` — is caught
+in `_ingest` and printed through `self.error(...)`, so a bad URL or an
+uninstalled dependency never raises out of the command loop.
+
+**Graph cost is one prompt line, not one line per video**: `ingest_transcript`
+records the video in the knowledge graph, and the graph block renders at most
+`MAX_KG_BLOCK_LINES` entries, dropping the tail. A fact per video would evict
+the curated `symbols/*` steering after roughly forty videos, so
+`facts/transcript_index` holds every id-and-title token on ONE capped line
+(`index_line` / `merge_index`): re-ingesting an id replaces its token instead of
+duplicating it, the oldest tokens are dropped first, and the result never
+exceeds the entry cap. `index_line` stores the id and title only — the URL is
+reconstructible by `parse_video_id`, so storing it would double the line for no
+gain. The transcript lines themselves live in the semantic ledger and are
+reachable with `transcript show <id>`.
+
+**Tests**: new `tests/test_youtube_knowledge.py` (41 tests) — video-id parsing
+across URL shapes, sentence splitting and chunking, the density ranking, the
+word-boundary clip, the ledger entry shape and importance, cache round-trip,
+`entries_for_video` filtering, the `--no-index` and fetch-failure paths of the
+command, the cached-second-call path (`_fetch` called once), the bounded
+`transcript_index` line (cap, dedupe, eviction, id round-trip) and that a dozen
+ingests still cost exactly one graph entry, and an end-to-end check that an
+ingested transcript reaches the real `_semantic_memory_block` output with the
+video id and query line in it.
+
+**Verification**: `tests/test_youtube_knowledge.py` → 41 passed;
+`tests/test_command_groups.py` + `tests/test_tool_schema_budget.py` → 21
+passed; `tests/test_semantic_memory_block.py` +
+`tests/test_semantic_memory_ledger_writer.py` +
+`tests/test_memory_decay_and_pruning.py` → 28 passed.
+
+## 2026-12-28 - feat(llm): Magnitude provider — a local, agent-first server
+
+**Change**: sixth LLM provider, `agent_core/llm/magnitude_provider.py`.
+[Magnitude](https://magnitude.ai) is an Apache-2.0 local server built for agent
+workloads. It exposes the standard OpenAI `/chat/completions` surface, so the
+agent talks to it like LM Studio or Lemonade — only the base URL differs — and
+`AGENT_LLM_PROVIDER=magnitude` is now a first-class setting.
+
+- **`agent_core/llm/magnitude_provider.py`** (new) — `MagnitudeProvider`:
+  `chat`, `chat_stream`, `analyze_code`, `list_models`, `health_check`,
+  `context_length`, `warm_up`, plus `_postprocess_content` and the
+  `[Error: ...]` formatters.
+- **`agent_core/config.py`** — `magnitude_api_url` (`MAGNITUDE_API_URL`,
+  defaulting to the catalog value) and `magnitude_model`
+  (`AGENT_MAGNITUDE_MODEL`, the fallback when the live catalog is unreachable);
+  `_LLM_PROVIDERS` gained `"magnitude"`.
+- **`model_catalog.json`** — `_defaults.magnitude_base_url`
+  = `http://127.0.0.1:10100/inference/v1` and the `_routing` key
+  `"magnitude": "magnitude"`. The port is catalog data, not a literal in code:
+  `agent_core/constants.py` reads it into `DEFAULT_MAGNITUDE_API_BASE`, so a
+  different install edits JSON only.
+- **`agent_core/llm/provider.py`** — one `KNOWN_PROVIDERS` tuple that
+  `provider_for` and `build_provider` both consult, replacing five hand-written
+  `("lmstudio", "opencode", ...)` literals that could drift apart.
+- **`agent_core/llm/engines.py`** — `magnitude` → `DEVICE_IGPU`.
+- **`agent_core/commands/model_cmd.py`** — `_magnitude_catalog` reads the LIVE
+  server through the agent's own provider (unwrapping a `FailoverProvider`
+  first) and returns `[]` on any failure, so listing never raises; the picker
+  gets a Magnitude block, and a `magnitude/<id>` switch builds the provider,
+  persists the choice and prints the new model.
+- **`agent_core/commands/model_catalog.py`** — `magnitude` in `GROUP_ORDER` /
+  `GROUP_TITLES` ("Magnitude (local)") / `GROUP_HINTS`
+  ("start it: 'magnitude start' (port 10100)") and a fetcher in
+  `collect_catalog`.
+
+**The measured facts, not the transcript's**: the port is 10100 (a source
+transcript claimed 11000/11010), native Windows works despite the claim of
+"Windows via WSL only", and a cold model load took **113 s** — so the default
+chat timeout stays generous and a "not loaded yet" error says so instead of
+looking like a broken model. Prompt caching works across turns (~97 % of a warm
+prompt reused, TTFT 242 ms → 52 ms) and concurrent requests are isolated.
+
+**The `magnitude/` prefix is agent-side only**: model ids are bare
+(`local:qwen4-35b-a3b-q8_0:0d7649e60240` or `hf:ggml-org/...gguf`), so the
+namespace lives on `model_name` — where routing, persistence and `model list`
+read it — and is stripped at the HTTP boundary by `_http_model_id`. The
+constructor adds it once and never doubles it.
+
+**Two failure modes that end a turn for other local servers**: `max_tokens` is
+capped at the context window the server reports for the model, which is what
+avoids the "max length" error; and a reasoning model that spends its whole
+budget in `reasoning_content` and returns `content: null` with
+`finish_reason: length` has that reasoning recovered as the answer instead of
+`(no output)`. Retries cover 429/500/502/503/504 only — a permanent 4xx is
+reported at once and does not burn the failover gate — and a transport failure
+carries the `(connection error)` marker, so `is_connection_failure` hands the
+turn to the next provider.
+
+**Docs**: README gained a "Magnitude (local, agent-first)" provider section with
+the variable table (`MAGNITUDE_API_URL`, `AGENT_MAGNITUDE_MODEL`,
+`MAGNITUDE_TIMEOUT`, `MAGNITUDE_MAX_RETRIES`, `MAGNITUDE_CTX_SIZE`); USAGE.md
+gained the `[magnitude]` listing, the fuzzy switch and the
+`model provider magnitude` path, including what happens when the server is not
+running.
+
+**Tests**: new `tests/test_magnitude_provider.py` (52 tests, 8 classes) —
+routing and persistence of the prefix, `build_provider` with and without an
+explicit model, the id round-trip through the HTTP boundary, the chat payload
+(bare id, no `tools` key when no tools, native tool calls JSON-encoded), the
+`max_tokens` cap against a served context window, reasoning-only recovery, the
+cost/metrics record (local cost 0), each error rewrite, the retry bound, the
+catalog (namespaced ids, rows without an id, never raising), and the
+`model list` / fuzzy-switch / group-registration paths. Everything is hermetic
+— a stubbed `urlopen`, no live server.
+
+**Verification**: `python -m pytest tests/test_magnitude_provider.py -q
+--no-cov` → 52 passed; `tests/test_magnitude_provider.py
+tests/test_youtube_transcript.py tests/test_youtube_knowledge.py` → 140 passed;
+`tests/test_packaging_metadata.py` → 17 passed (this caught a leftover scratch
+file, `_tmp_card_html.py`, whose top-level `from search_jobs import ...` was
+reported as an undeclared hard dependency — deleted, the guard is green again).
+
+## 2026-12-28 - fix(transcript): YouTube 429 is a throttle, not a failure
+
+**Change**: `youtube_transcript` now retries a YouTube rate limit instead of
+raising, and sends requests that look like a browser. New
+`youtube_transcript/ytdlp_flags.py` is the single owner of the yt-dlp network
+flags, so the caption and the audio path can never disagree again.
+
+- **`youtube_transcript/ytdlp_flags.py`** (new) — `JS_RUNTIME_FLAGS`
+  (`--js-runtimes node --remote-components ejs:github`),
+  `IMPERSONATE_TARGET = "chrome"`, `BACKOFF_SECONDS = (2.0, 5.0, 12.0)`,
+  `is_rate_limit`, `impersonate_target` and `network_flags`.
+- **`audio.py` / `captions.py`** — `_run` plus `_run_with_retry`: three waits,
+  four attempts, and ONLY on 429. A 403 or a dead URL is reported at once,
+  because retrying a refusal only delays the message.
+- **`pipeline.py`** — a rate-limited caption request no longer aborts the run:
+  the note is recorded and the pipeline falls back to local ASR, which is
+  exactly the case that engine exists for. An explicit `engine="captions"`
+  request still raises.
+- **`local_asr.py`** — `normalize_lang`: `--lang EN` and `--lang en-US` become
+  `en`, empty becomes `None` (auto-detect). faster-whisper aborts the child
+  process on an upper-case code, so the conversion happens at the boundary that
+  owns the constraint; `transcribe_file` applies it.
+- **`pyproject.toml`** — `curl_cffi>=0.7` added to the `youtube-transcript`
+  extra. `--impersonate` is only passed when the package can actually be found
+  (`find_spec`, never an import), because yt-dlp fails HARD when the flag is
+  requested and no target is available.
+
+**Reason**: a REPL run died with
+`ERROR: Unable to download video subtitles for 'en': HTTP Error 429` and threw
+away a transcript that was one pause away from arriving; the local ASR fallback
+never ran because `CaptionError` escaped the pipeline. The 403 that this
+package already worked around needed a JS runtime, but the 429 is a different
+cause: the request has no browser TLS fingerprint, so YouTube throttles it.
+Impersonation fixes the cause, the backoff rides out a limit that is already
+there, and the fallback makes the remaining case survivable.
+
+**Docs**: README's "Two gotchas" is now "Three gotchas", with the 429 entry
+naming the backoff, the fallback and the conditional flag.
+
+**Tests**: 16 new tests in `tests/test_youtube_transcript.py` (47 total) — a
+429 retried then succeeding (audio and captions), a 429 that never clears giving
+up after the backoff, a 403 not retried, the caption-429 → ASR fallback,
+`engine="captions"` still reporting the 429, `is_rate_limit` matching the real
+yt-dlp wording, the flag added with `curl_cffi` and omitted without it, the
+extra declaring `curl_cffi`, and `normalize_lang` for every casing/region form
+including the child-process handoff.
+
+**Verification**: `python -m pytest tests/test_youtube_transcript.py -q
+--no-cov` → 47 passed (the three invocations above cover this file inside the
+140-test run).
+
 ## 2026-12-27 - refactor(llm): split the NORMAL display layer out of `tool_loop.py`
 
 **Change**: second half of `docs/RUNTIME_CORPUS_RESEARCH.md` Finding 5 (the

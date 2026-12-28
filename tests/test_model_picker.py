@@ -87,6 +87,7 @@ def env(monkeypatch):
     monkeypatch.setattr(cmd, "_llama_catalog", lambda agent: [])
     monkeypatch.setattr(cmd, "_openrouter_catalog", lambda agent, free_only=True: [])
     monkeypatch.setattr(cmd, "_lemonade_catalog", lambda agent: [])
+    monkeypatch.setattr(cmd, "_magnitude_catalog", lambda agent: [])
     monkeypatch.setattr(
         cmd,
         "_try_load_or_unload",

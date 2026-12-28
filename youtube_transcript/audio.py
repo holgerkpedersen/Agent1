@@ -10,13 +10,57 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from .ytdlp_flags import BACKOFF_SECONDS, is_rate_limit, network_flags
 
 _AUDIO_SUFFIXES = (".mp3", ".m4a", ".opus", ".ogg", ".wav", ".webm")
 
 
 class AudioError(RuntimeError):
     """Raised when audio download or conversion fails."""
+
+
+def _run(cmd: list[str], *, timeout: int) -> None:
+    """Run *cmd*, raising :class:`AudioError` on any failure."""
+    try:
+        subprocess.run(
+            cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise AudioError(
+            "yt-dlp is not installed. Install it with: pip install yt-dlp"
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise AudioError(f"yt-dlp timed out after {timeout}s") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        raise AudioError(f"yt-dlp failed: {detail or exc}") from exc
+
+
+def _run_with_retry(cmd: list[str], *, timeout: int) -> None:
+    """Run *cmd*, waiting and retrying while YouTube answers ``HTTP 429``.
+
+    A throttle clears by itself after a pause, so the first 429 is not a
+    final answer.  Every other failure (403, dead URL, missing yt-dlp) is
+    reported at once — retrying it only delays the message.
+    """
+    for delay in BACKOFF_SECONDS:
+        try:
+            _run(cmd, timeout=timeout)
+            return
+        except AudioError as exc:
+            if not is_rate_limit(str(exc)):
+                raise
+            time.sleep(delay)
+    _run(cmd, timeout=timeout)
 
 
 def _which_or_module(name: str) -> list[str]:
@@ -48,38 +92,14 @@ def download_audio(
         "--audio-format",
         audio_format,
         "--no-playlist",
-        # YouTube now needs a JavaScript runtime to solve its signature and
-        # cipher parameters.  Without these flags yt-dlp warns "No supported
-        # JavaScript runtime could be found" and then fails the download with
-        # HTTP 403 Forbidden.  ``node`` is used when present; otherwise the
-        # bundled EJS extractor is fetched from GitHub as a fallback.
-        "--js-runtimes",
-        "node",
-        "--remote-components",
-        "ejs:github",
+        # JavaScript runtime (solves the 403 signature challenge) and TLS
+        # impersonation (avoids the 429 throttle) — see ytdlp_flags.
+        *network_flags(),
         "--output",
         str(outdir / "%(title)s.%(ext)s"),
         url,
     ]
-    try:
-        subprocess.run(
-            cmd,
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-    except FileNotFoundError as exc:
-        raise AudioError(
-            "yt-dlp is not installed. Install it with: pip install yt-dlp"
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
-        raise AudioError(f"yt-dlp timed out after {timeout}s") from exc
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or exc.stdout or "").strip()
-        raise AudioError(f"yt-dlp failed: {detail or exc}") from exc
+    _run_with_retry(cmd, timeout=timeout)
 
     # Only look for the file yt-dlp just produced (the audio-format file),
     # never pre-existing files such as audio.wav from a previous run.
