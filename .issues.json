@@ -944,5 +944,24 @@
     "resolved_at": "2026-11-27T11:34:09+00:00",
     "parent_card_id": "e50f65c601304c86afaf279e06e0ec2e",
     "updated_at": "2026-11-27T11:34:38+00:00"
+  },
+  {
+    "id": "iss-general-kanban_762de3e31ede42a09c63552885c982bd",
+    "title": "The End of AI's Memory Problem? 25GB Just Became 52MB",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:762de3e31ede42a09c63552885c982bd"
+    ],
+    "status": "resolved",
+    "autonomy_level": 1,
+    "evidence": "[note] picking this up\n[note] transcript indexed: youtube.com/watch?v=GinnQYCPx5k -> 2775 words from captions, 8 semantic-memory lines, cache youtube_transcript_out/GinnQYCPx5k.txt, KG fact facts/transcript_index = '9d4bcUVT4P0; GinnQYCPx5k'",
+    "suggested_approach": "transcript https://www.youtube.com/watch?v=GinnQYCPx5k --lang EN --engine local",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-29T20:46:54+00:00",
+    "resolved_at": "2026-12-29T21:06:04+00:00",
+    "parent_card_id": "762de3e31ede42a09c63552885c982bd",
+    "updated_at": "2026-12-29T21:04:18+00:00"
   }
 ]
