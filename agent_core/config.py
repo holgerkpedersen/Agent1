@@ -724,6 +724,16 @@ def load_agent_settings(env_path: Path | None = None) -> AgentSettings:
             or env_vars.get("AGENT_LEMONADE_MODEL")
             or ""
         ),
+        magnitude_api_url=(
+            os.environ.get("MAGNITUDE_API_URL")
+            or env_vars.get("MAGNITUDE_API_URL")
+            or DEFAULT_MAGNITUDE_API_BASE
+        ),
+        magnitude_model=(
+            os.environ.get("AGENT_MAGNITUDE_MODEL")
+            or env_vars.get("AGENT_MAGNITUDE_MODEL")
+            or ""
+        ),
         failover_strategy=(
             os.environ.get("AGENT_FAILOVER_STRATEGY", "ordered").strip().lower()
         ),

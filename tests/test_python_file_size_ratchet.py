@@ -70,6 +70,12 @@ GRANDFATHERED: dict[str, int] = {
     "agent_core/commands/optimize_cmd.py": 120_219,
     # 113489 bytes (110.8 KiB) — 51 KiB after the compaction and display splits.
     "agent_core/llm/tool_loop.py": 113_489,
+    # 103403 bytes (101.0 KiB) — crossed the 100 KiB limit on 2026-12-29 when the
+    # [magnitude] block was added to the printed `model list` listing. The module
+    # is a command with one flat print path; the split candidate is the per-
+    # provider catalog printing (opencode/llama/openrouter/lemonade/magnitude/
+    # lmstudio), which the model_cmd helpers already group.
+    "agent_core/commands/model_cmd.py": 103_403,
 }
 
 

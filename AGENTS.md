@@ -287,7 +287,10 @@ is being extended to audit its own file effects (self-improvement).
   `(no output)`. A cold model load measured 113 s, so a "not loaded yet" error
   says so. Retries cover 429/5xx only; a permanent 4xx is reported at once and
   does not burn the failover gate. `KNOWN_PROVIDERS` in `llm/provider.py` is the
-  ONE provider-name list. Tests: `tests/test_magnitude_provider.py` (52).
+  ONE provider-name list. `MAGNITUDE_API_URL` / `AGENT_MAGNITUDE_MODEL` are
+  read from `.env` as well as the process env (process env wins), so a
+  provider switch can live in the checked-in settings file. Tests:
+  `tests/test_magnitude_provider.py` (54).
 - `agent_core/llm/engines.py` — engine/accelerator abstraction: a named engine
   (`npu`→lemonade, `igpu`→lmstudio, `llama`, `cloud`→opencode/openrouter) maps
   to a provider + `device`; `resolve_engines` picks one model per engine from

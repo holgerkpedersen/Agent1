@@ -1,3 +1,52 @@
+## 2026-12-28 - fix(model): stop hiding the Magnitude models in `model list`
+
+**Change**: the Magnitude provider was missing from the PRINTED listing. The
+user report "the magnitude models are not visible in the model command" was
+literally true: `model list` printed no `[magnitude]` block at all.
+
+- **`agent_core/commands/model_cmd.py`** —
+  `ModelCommand._list_models` gained the `[magnitude]` section (row per live
+  `magnitude/<id>` with its global number, plus the unreachable hint
+  `magnitude start`), placed between the lemonade and LM Studio blocks so the
+  printed order is the order `_catalog_entries` assigns numbers in. It was
+  already fetching via `_magnitude_catalog`/`_catalog_entries` and already
+  selectable by number and by `model provider magnitude` — only the print was
+  missing, so the rows were numbered but never shown. The `Providers:` header
+  now names `magnitude (active: …)` too, and `DEFAULT_MAGNITUDE_API_BASE` is
+  imported for the hint URL.
+- **`tests/test_model_list_shows_magnitude.py`** (new, 5 tests) — the printed
+  `[magnitude] N model(s)` block, the printed row number matching the number
+  `model <number>` resolves, the hinted block when the server is down, and the
+  provider header naming/marking magnitude active.
+
+**Verification**: `python -m pytest tests/test_model_list_shows_magnitude.py`
+→ 5 passed; `tests/test_model_picker.py tests/test_model_helpers.py
+tests/test_model_catalog.py tests/test_magnitude_provider.py` → 143 passed.
+Live: `_list_models` against the running Magnitude server prints
+`[magnitude] 11 model(s) — Magnitude (local):` with rows 1-11
+(e.g. `7. magnitude/local:qwen4-35b-a3b-q8_0:0d7649e60240`).
+
+## 2026-12-28 - fix(magnitude): read the Magnitude settings from the .env file
+
+**Change**: `magnitude_api_url` / `magnitude_model` now honour the parsed
+`.env`, like every sibling provider setting.
+
+- **`agent_core/config.py`** — `AgentSettings` fields were declared with
+  `default_factory=lambda: os.environ.get(...)`, so `AGENT_MAGNITUDE_MODEL` and
+  `MAGNITUDE_API_URL` written into `.env` were ignored by
+  `load_agent_settings` (which builds the dataclass from the merged `.env` +
+  `os.environ` map). They are now passed explicitly with the
+  `os.environ.get(...) or env_vars.get(...)` order used by the other providers,
+  so process env still wins over `.env`.
+- **`tests/test_magnitude_provider.py`** — 2 new regression tests
+  (`test_magnitude_settings_are_read_from_the_dotenv_file`,
+  `test_process_env_wins_over_dotenv_for_magnitude`); 52 → 54.
+
+**Verification**: `python -m pytest tests/test_magnitude_provider.py` → 54
+passed. Live check: `MagnitudeProvider(model_name='local:qwen4-35b-a3b-q8_0:0d7649e60240')`
+health `(True, 'magnitude reachable at http://127.0.0.1:10100/inference/v1 (11 models)')`,
+`warm_up()` → `(True, 'magnitude model warm')`, and `chat()` answered `'OK'`.
+
 ## 2026-12-28 - feat(skills): linkedin-job-apply runbook plus three live job targets
 
 **Change**: new workspace skill `skills/linkedin-job-apply/` that turns "find N

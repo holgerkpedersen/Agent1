@@ -149,6 +149,51 @@ class TestRouting:
         assert settings.magnitude_api_url == "http://127.0.0.1:1234/v1"
         assert settings.magnitude_model == "local:abc:def"
 
+    def test_magnitude_settings_are_read_from_the_dotenv_file(
+        self, tmp_path, monkeypatch
+    ):
+        """A .env entry must reach the settings, not only the process env.
+
+        Regression: ``load_agent_settings`` builds AgentSettings from the
+        parsed .env merged with os.environ, but the magnitude fields used to
+        come only from os.environ (default_factory), so writing
+        AGENT_MAGNITUDE_MODEL / MAGNITUDE_API_URL into .env had no effect.
+        """
+        monkeypatch.delenv("AGENT_MAGNITUDE_MODEL", raising=False)
+        monkeypatch.delenv("MAGNITUDE_API_URL", raising=False)
+        monkeypatch.delenv("AGENT_LLM_PROVIDERS", raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            "AGENT_LLM_PROVIDER=magnitude\n"
+            "AGENT_MAGNITUDE_MODEL=local:qwen4-35b-a3b-q8_0:0d7649e60240\n"
+            "MAGNITUDE_API_URL=http://127.0.0.1:10100/inference/v1\n",
+            encoding="utf-8",
+        )
+        from agent_core.config import load_agent_settings
+
+        settings = load_agent_settings(env_path=env_file)
+        assert settings.llm_provider == "magnitude"
+        assert settings.magnitude_model == "local:qwen4-35b-a3b-q8_0:0d7649e60240"
+        assert settings.magnitude_api_url == "http://127.0.0.1:10100/inference/v1"
+
+    def test_process_env_wins_over_dotenv_for_magnitude(self, tmp_path, monkeypatch):
+        """os.environ must still beat the .env file (same order as siblings)."""
+        monkeypatch.setenv("AGENT_MAGNITUDE_MODEL", "local:from-env:1")
+        monkeypatch.setenv("MAGNITUDE_API_URL", "http://127.0.0.1:2222/v1")
+        monkeypatch.delenv("AGENT_LLM_PROVIDERS", raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            "AGENT_LLM_PROVIDER=magnitude\n"
+            "AGENT_MAGNITUDE_MODEL=local:from-dotenv:2\n"
+            "MAGNITUDE_API_URL=http://127.0.0.1:1111/v1\n",
+            encoding="utf-8",
+        )
+        from agent_core.config import load_agent_settings
+
+        settings = load_agent_settings(env_path=env_file)
+        assert settings.magnitude_model == "local:from-env:1"
+        assert settings.magnitude_api_url == "http://127.0.0.1:2222/v1"
+
     def test_magnitude_is_a_selectable_llm_provider(self):
         from agent_core.config import _LLM_PROVIDERS
 

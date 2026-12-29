@@ -13,6 +13,7 @@ from agent_core.config import lmstudio_base_url, load_agent_settings
 from agent_core.constants import (
     DEFAULT_LEMONADE_API_BASE,
     DEFAULT_LLAMA_BASE_URL,
+    DEFAULT_MAGNITUDE_API_BASE,
     DEFAULT_OPENCODE_API_BASE,
     DEFAULT_OPENCODE_SERVER_URL,
     KNOWN_MODELS,
@@ -383,10 +384,10 @@ class ModelCommand(CatalogFetchMixin, Command):
         """Numbered rows for the FULL ``/model`` listing (all providers).
 
         The order matches ``_list_models`` exactly — opencode (go),
-        opencode-zen (free), llama, openrouter, lemonade, lmstudio — so a
-        number printed in the listing is the same number the picker accepts
-        and ``model <number>`` resolves against.  Numbers are 1-based and
-        global (not per-provider).
+        opencode-zen (free), llama, openrouter, lemonade, magnitude,
+        lmstudio — so a number printed in the listing is the same number the
+        picker accepts and ``model <number>`` resolves against.  Numbers are
+        1-based and global (not per-provider).
         """
         current = agent.llm.model_name
         entries: list[_PickerEntry] = []
@@ -591,7 +592,8 @@ class ModelCommand(CatalogFetchMixin, Command):
             f"{'*' if active_provider == 'opencode' else ' '})  llama (active: "
             f"{'*' if active_provider == 'llama' else ' '})  openrouter "
             f"(active: {'*' if active_provider == 'openrouter' else ' '})  "
-            f"lemonade (active: {'*' if active_provider == 'lemonade' else ' '})"
+            f"lemonade (active: {'*' if active_provider == 'lemonade' else ' '})  "
+            f"magnitude (active: {'*' if active_provider == 'magnitude' else ' '})"
         )
         print("  Pick any number below with: model <number>")
         if opencode_models:
@@ -693,6 +695,32 @@ class ModelCommand(CatalogFetchMixin, Command):
             print(
                 f"\n  [lemonade] NPU server unreachable at "
                 f"{_leurl} - start it: 'lemonade run <model>'"
+            )
+
+        # ---- Magnitude (local) models ----
+        # Printed after lemonade and before LM Studio so the terminal listing
+        # matches the numbering of ``_catalog_entries`` (which already carries
+        # a magnitude section): without this block the rows were numbered but
+        # never shown, so magnitude models looked absent from `model list`
+        # even though `model <number>` could select them.
+        magnitude_models = self._magnitude_catalog(agent)
+        if magnitude_models:
+            print(
+                f"\n  [magnitude] {len(magnitude_models)} "
+                f"model(s) — Magnitude (local):\n"
+            )
+            for key in magnitude_models:
+                print(_row(key, "  (provider=magnitude)"))
+        else:
+            try:
+                from agent_core.config import load_agent_settings
+
+                _mgurl = load_agent_settings().magnitude_api_url
+            except Exception:
+                _mgurl = DEFAULT_MAGNITUDE_API_BASE
+            print(
+                f"\n  [magnitude] local server unreachable at "
+                f"{_mgurl} - start it: 'magnitude start'"
             )
 
         # ---- LM Studio models ----
