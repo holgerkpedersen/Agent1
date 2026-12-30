@@ -130,10 +130,43 @@ not to win time back today.
    dashboard. A `perf slowest` / `perf trend` view lets the agent ask "what got
    slower" and answer with data.
 
+## Second pass — two costs the list above misses
+
+Both measured after the first draft, on the same code.
+
+9. **The Jev delivery check is a hidden per-turn LLM cost, and it sits INSIDE
+the latency the user waits through.** `turn_loop.py:489-501` runs
+`_jev_answer_delivered` whenever a turn finishes with `reason == "answer"` and
+`tool_calls_made > 0`. It emits a `vote` engine
+(`jev_engine.py:482`: `asyncio.gather` of `self.samples` calls) with
+`_JEV_DELIVERY_SAMPLES = 3` (`turn_loop.py:65`), `_JEV_DELIVERY_TIMEOUT_S = 25.0`
+(`turn_loop.py:64`), and the answer is only returned at `turn_loop.py:602`, after
+the check. So every successful tool turn pays 3 extra small-model calls before
+the user sees the answer. Fix: gate the check on a cheap heuristic first (empty
+answer, dangling-narration markers, an unfulfilled "I will ..." promise) and
+drop the vote to a single sample when the heuristic already passes. Keep 3
+samples only for the forced-retry decision.
+
+10. **The runner is blind to its own tool-loop token usage.**
+`TurnLoopRunner` is constructed at `turn_loop.py:363-370` WITHOUT
+`usage_provider`, while `llm/parallel.py:443` does pass it. With
+`usage_provider=None`, `tool_loop.py:1190` (`get_last_metrics(self._usage_provider)`)
+returns `None`, so `_run_prompt_tokens` / `_run_completion_tokens` stay 0 and the
+`KIND_TOKEN_USAGE` event (`tool_loop.py:906-914`) is never emitted. The only
+number that survives a turn is the LAST call's metrics
+(`turn_loop.py:390` `get_last_metrics`, then `total_tokens` at the record site),
+which is why the per-turn token figure under proposal 2 is not the sum over
+iterations. Passing the provider to the runner is one keyword argument and is a
+prerequisite for proving proposals 3, 4 and 5.
+
 ## Suggested order
 
 (3) protect the prefix -> (4) cut the fixed tax -> (2) measure the turn ->
-(1) fix the per-turn I/O. Step 3 is the one that pays immediately: the cache is
+(1) fix the per-turn I/O.
+
+Add proposal 10 to step (2): without `usage_provider` there is no per-iteration
+token number to measure. Add proposal 9 to step (4): it is fixed cost charged on
+every successful tool turn and it blocks the answer. Step 3 is the one that pays immediately: the cache is
 already switched on and block ORDER is what defeats it. Steps 2-4 need no new
 dependency and no Kanban bridge change. Each step needs one regression test.
 

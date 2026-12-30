@@ -1,3 +1,29 @@
+## 2026-12-30 - docs(speed): two extra costs found in a second measurement pass
+
+**Change**: `docs/SPEED_BRAINSTORM_GinnQYCPx5k.md` gained a "Second pass"
+section with proposals 9 and 10. Both were measured against the current code
+and neither was covered by the first draft.
+
+- **Proposal 9 (Jev delivery check)** — `turn_loop.py:489-501` runs
+  `_jev_answer_delivered` on every turn that ends with `reason == "answer"` and
+  `tool_calls_made > 0`. It fires a `vote` engine (`jev_engine.py:482` gathers
+  `self.samples` calls) with `_JEV_DELIVERY_SAMPLES = 3` (`turn_loop.py:65`)
+  and `_JEV_DELIVERY_TIMEOUT_S = 25.0` (`turn_loop.py:64`), and the answer is
+  only returned at `turn_loop.py:602` — so the check is inside the latency the
+  user waits through.
+- **Proposal 10 (missing `usage_provider`)** — `TurnLoopRunner` is built at
+  `turn_loop.py:363-370` without `usage_provider`, while `llm/parallel.py:443`
+  passes it. `tool_loop.py:1190` then returns `None`, `_run_prompt_tokens` /
+  `_run_completion_tokens` stay 0 and the `KIND_TOKEN_USAGE` event
+  (`tool_loop.py:906-914`) is never emitted; only the last call's metrics
+  survive (`turn_loop.py:390`).
+- The "Suggested order" paragraph now ties proposal 10 to step (2) and
+  proposal 9 to step (4).
+
+**Verification**: doc-only change. `python -m pytest
+tests/test_tool_schema_budget.py -q` -> 11 passed. Every line-number claim above
+came from a direct read of the cited file.
+
 ## 2026-12-29 - fix(kg): fold the two prompt-cost facts into one seeded line
 
 **Change**: the persisted knowledge graph had drifted from the seed and
