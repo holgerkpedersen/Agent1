@@ -109,6 +109,7 @@ Type `quit` or `exit` to leave.
 | `model list` | Show available LLM models |
 | `model <name>` | Switch model |
 | `mode plan` | Read-only research mode (no writes) |
+| `mode propose` | Read-only proposal mode (diff bundle, no writes) |
 | `mode build` | Full access mode (default) |
 | `display normal` | Opencode-style chat: thoughts, plain actions and evidence only |
 | `display intent` | Show the model's plain-language intent before each call runs |
@@ -302,6 +303,14 @@ Plan mode — read-only tools active (search, read, list_files, diff, web_search
 > mode build
 Build mode — full toolset restored.
 ```
+
+### Read-only proposal mode
+
+`mode propose` keeps the same read-only toolset as `plan`, but the deliverable
+is the change itself: the agent ends the turn with a `## Proposed changes`
+section of `### <path>` headings, each followed by a `diff` fenced unified
+diff. Nothing is written — you review the bundle and apply it after
+`mode build`.
 
 ### Named sessions
 

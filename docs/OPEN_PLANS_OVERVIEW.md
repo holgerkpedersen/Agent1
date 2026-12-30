@@ -3,8 +3,12 @@
 _Generated from a read-only survey of `.docs/` on 2026-12-10._
 _Claims re-verified against the source on 2026-12-18, then again on 2026-12-26._
 _The 2026-12-26 pass corrected the counts in sections 1, 5 and 6, the file
-size of `tool_loop.py`, and moved one plan to the covered list (section 3).
-Every other claim in section 2 and section 6.2 was re-checked and still holds._
+size of `tool_loop.py`, and moved one plan to the covered list (section 3)._
+_The 2026-12-29 pass re-ranked section 2 after two plans shipped: the
+`propose` mode (row 1 of the old ranking) and the inter-session mailbox
+storage half are now in section 3. Row numbers below moved up by one, so
+cross references to section 2 rows were updated. `send_to_session` stays open
+as the tool half of the mailbox (section 2.1)._
 
 ## 1. How the count was made
 
@@ -43,53 +47,44 @@ was checked against the current source, not against the plan text.
 
 | # | Benefit | Plan | Evidence that it is still open |
 |---|---|---|---|
-| 1 | Safety net for every plan-mode turn | `.docs/2026-08-30_18-06-16` — first-class `propose` mode | `agent_core/modes.py` has only `MODE_BUILD` and `MODE_PLAN`. `propose` is a command in `agent_core/commands/catalog.py:136`, not a mode. |
-| 2 | Parallel sessions can cooperate | open issue `iss-general-kanban_73877d2ffd26406ea6ca0edacd48958e` — inter-session communication | `agent_core/session/` has no messaging module. No `send_to_session` or `inter_session` symbol exists. |
-| 3 | Enforces your "local LLM only" rule | `.docs/2026-10-11_18-15-46` — one airtight data-flow boundary | No `egress`, `offline_only` or `allow_network` symbol exists in the source. |
-| 4 | Adds a capability that is fully absent | `.docs/2026-10-11_17-57-31` — Gmail OAuth, read-only scope first | No file under `agent_core/` contains `gmail`. Email does not exist today. |
-| 5 | Cuts VRAM and context cost per session | `.docs/2026-11-17_09-16-59` — centroid KV-cache indexer for sessions | `agent_core/session/kv_cache_indexer.py` does not exist. |
-| 6 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tests/test_tool_loop_nlp.py` is 134 KB. |
-| 7 | Turns recorded experience into better prompts | `.docs/2026-09-10_12-21-45` — closing the memory loop | No code in `agent_core/` calls `search_experiences`, `list_experiences` or `get_experience`. The tools do exist in `mcp_servers/memory.py` and are exposed to the LLM through `mcp.json` (`memory`, `expose_to_llm: true`). `agent_core/memory/evolution.py` and `agent_core/memory/recorder.py` do not exist. |
+| 1 | Enforces your "local LLM only" rule | `.docs/2026-10-11_18-15-46` — one airtight data-flow boundary | No `egress`, `offline_only` or `allow_network` symbol exists in the source. |
+| 2 | Adds a capability that is fully absent | `.docs/2026-10-11_17-57-31` — Gmail OAuth, read-only scope first | No file under `agent_core/` contains `gmail`. Email does not exist today. |
+| 3 | Cuts VRAM and context cost per session | `.docs/2026-11-17_09-16-59` — centroid KV-cache indexer for sessions | `agent_core/session/kv_cache_indexer.py` does not exist. |
+| 4 | Reduces the largest source files | No plan exists — see section 4 | `agent_core/commands/implement_cmd.py` is 210 KB. `fix_cmd.py` is 164 KB. `tests/test_tool_loop_nlp.py` is 134 KB. |
+| 5 | Turns recorded experience into better prompts | `.docs/2026-09-10_12-21-45` — closing the memory loop | No code in `agent_core/` calls `search_experiences`, `list_experiences` or `get_experience`. The tools do exist in `mcp_servers/memory.py` and are exposed to the LLM through `mcp.json` (`memory`, `expose_to_llm: true`). `agent_core/memory/evolution.py` and `agent_core/memory/recorder.py` do not exist. |
+| 6 | Expose the session mailbox to the running agent | open issue `iss-general-kanban_73877d2ffd26406ea6ca0edacd48958e` — inter-session communication | The mailbox exists (section 3), but `send_to_session` is in neither `NLP_TOOL_NAMES` (`agent_core/tool_schemas.py`) nor `_nlp_tool_handlers` (`agent_core/handlers/nlp_tools.py:580`), so the live agent cannot call it. `register_tools` (`agent_core/session/messaging.py:536`) has no production caller. |
 
-### 2.1 First-class `propose` mode
+### 2.1 Inter-session communication (the remaining half)
 
-The plan makes the agent emit a reviewed diff bundle and never write files.
-This gives every plan-mode turn a safe path to a change.
+The storage half shipped on 2026-12-29: the append-only mailbox in
+`agent_core/session/messaging.py` (`send`, `list_inbox`, `mark_read`,
+`broadcast`, `send_to_session`) with 48 tests. What is still open is the
+wiring: the tool is registered only on the legacy `tool_router`
+(`agent_core/session/messaging.py:536`), which the conversational loop never
+calls. Until it enters `NLP_TOOL_SCHEMAS` / `NLP_TOOL_NAMES` and
+`_nlp_tool_handlers`, a running session cannot message another one.
 
-Reason for the rank: the command half already exists
-(`agent_core/commands/propose_cmd.py`, 47 lines, and the `propose` entry in
-the command catalog). Only the mode half is missing. The effort is small
-against the safety gain.
-
-### 2.2 Inter-session communication
-
-The session package already isolates state in `.sessions/<id>/` and locks a
-session (`agent_core/session/lock.py`, `store.py`, `context.py`). It has no
-channel between sessions. Several open plan files and one open issue ask
-for this channel (`.docs/2026-08-29_18-46-17`,
-`.docs/2026-11-03_22-59-26`).
-
-### 2.3 Local-only data-flow boundary
+### 2.2 Local-only data-flow boundary
 
 You set the rule "local LLM only". The plan makes that rule one boundary in
 the code. Today no symbol enforces it, so the rule depends on each call site.
 This is the cheapest item on the list and it protects a rule you already
 declared.
 
-### 2.4 Gmail, read-only OAuth first
+### 2.3 Gmail, read-only OAuth first
 
 Email is not present in the workspace at all. The plan keeps the scope
 read-only and terminal-first, with no auto-send. Treat it as new work, not
 as a repair.
 
-### 2.5 Centroid KV-cache indexing per session
+### 2.4 Centroid KV-cache indexing per session
 
 The plan adds `agent_core/session/kv_cache_indexer.py` and stores compressed
 context in `.sessions/<id>/kv_cache.db`. The research base is in
 `.docs/2026-11-17_09-09-40`, `09-13-33` and `09-14-44`. This item has the
 highest effort and the least certain payoff, so keep it last.
 
-### 2.6 Closing the memory loop
+### 2.5 Closing the memory loop
 
 The plan has two halves. Check each half before you start.
 
@@ -119,12 +114,14 @@ table. It does not close this loop.
 | `2026-09-02_16-59-03` external `model_catalog.json` | `model_catalog.json` exists at the repo root. |
 | `2026-10-20_15-57-23` and `2026-10-21_16-29-04` `agent.py` refactor | `agent.py` is a 52-line shim, marked refactor step r08. |
 | `2026-11-17_09-46-23` semantic-memory loop (writer, index, weighted ranking) | `agent_core/memory/distill.py` (`record_turn`, called from `agent_core/turn_loop.py` in `_finish_turn`), `agent_core/memory/scoring.py:246` (`rank_memories`), wired at `agent_core/prompts/context_blocks.py:280-288`. Pinned by `tests/test_semantic_memory_ledger_writer.py` (11), `tests/test_semantic_search_wiring.py` (12) and `tests/test_memory_decay_and_pruning.py` (6) — 29 passed on 2026-12-26. Commit `0f22fe2`. |
+| `2026-08-30_18-06-16` first-class `propose` mode | `agent_core/modes.py` has `MODE_PROPOSE` and `PROPOSE_MODE_TOOLS` (12 tools); `filter_tool_schemas` and `check_tool_allowed` reject every mutating call in that mode; `mode propose` switches to it (`agent_core/commands/mode_cmd.py`). Pinned by `tests/test_propose_mode.py` (46) and `tests/test_mode_resolution.py` (20) — 66 passed on 2026-12-29. |
+| `2026-11-03_22-59-26` inter-session mailbox (storage half) | `agent_core/session/messaging.py` — atomic per-message files, exclusive-create sequence tokens, `send`, `list_inbox`, `mark_read`, `broadcast`, `send_to_session`; re-exported from `agent_core/session/__init__.py`. Pinned by `tests/test_session_messaging.py` (48) — 48 passed on 2026-12-29. The agent-side wiring is still open (section 2.2). |
 
 Partially covered:
 
 | Plan | What exists | What is missing |
 |---|---|---|
-| `2026-08-30_18-06-16` `propose` | command | mode |
+| `2026-11-03_22-59-26` inter-session mailbox (tool half) | the mailbox module and its tool wrapper | `send_to_session` is not in `NLP_TOOL_NAMES` or `_nlp_tool_handlers`, so the live agent cannot call it |
 | `2026-09-27_21-11-46` NeuroLink habits loop | `agent_core/habits.py` rule layer | no trained model; no `pkl`, no `sklearn` |
 | `2026-10-07_14-39-09` Kanban to `.issues.json` sync | `harnessfix/kanban_bridge.py` (63 KB) with `read_queue`, `process_inbound` | confirm the remaining steps before a new run |
 
@@ -203,7 +200,7 @@ six OPEN rows after a check against the tree.
 | `2026-09-03_18-53-30` | `tests/test_pricing.py` | Covered. `agent_core/llm/pricing.py` exists, plus `tests/test_llm_pricing.py` and `tests/test_pricing_discovery.py`. |
 | `2026-09-14_23-42-46` | `tests/test_skills.py` | Covered. `agent_core/skills.py` exists, plus `tests/test_skills_characterization.py`, `test_vendored_skills.py` and `test_skill_hint_matching.py`. |
 | `2026-08-27_14-45-49` | `agent_core/llm/openai_compat.py` | Avoid. No such module, and the plan predates the current provider layout. OpenAI-compatible HTTP lives in `provider.py`, `lmstudio.py` and `openrouter_provider.py`. |
-| `2026-09-10_12-21-45` | `agent_core/memory/evolution.py` | Real gap. See row 7 of section 2. |
+| `2026-09-10_12-21-45` | `agent_core/memory/evolution.py` | Real gap. See row 5 of section 2. |
 
 Also covered, though no declared-new file was named:
 
@@ -213,13 +210,13 @@ Also covered, though no declared-new file was named:
 
 ### 6.2 Absent symbols, re-verified
 
-Searched in `agent_core/`, `harnessfix/` and `static/` on 2026-12-18:
+Searched in `agent_core/`, `harnessfix/` and `static/` on 2026-12-29:
 
 | Symbol | Hits | Consequence |
 |---|---|---|
-| `MODE_PROPOSE` | 0 | The mode half of the `propose` plan is still open (section 2.1). |
-| `egress`, `offline_only`, `allow_network`, `local_only` | 0 | No boundary enforces the local-LLM rule (section 2.3). |
-| Cross-session channel | 0 | `agent_core/steering.py` is a mid-run *user* inbox only, not a channel between sessions (section 2.2). |
+| `MODE_PROPOSE` | 7 (`agent_core/agent.py` 4, `agent_core/modes.py` 3) | Present since 2026-12-29 — the `propose` mode plan is covered (section 3). |
+| `egress`, `offline_only`, `allow_network`, `local_only` | 0 | No boundary enforces the local-LLM rule (section 2.2). |
+| `send_to_session` | 13, all in `agent_core/session/messaging.py` | The mailbox exists, but none of the hits is in `agent_core/tool_schemas.py`, `agent_core/handlers/nlp_tools.py` or `agent_core/agent.py`, so the live agent cannot call it (section 2.1). |
 
 ### 6.3 The full list
 

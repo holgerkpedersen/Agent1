@@ -25,6 +25,7 @@ from agent_core.session.context import (
     reset,
     update_active_meta,
 )
+from agent_core.session import messaging
 from agent_core.session.lock import (
     SessionLock,
     SessionLocked,
@@ -80,6 +81,7 @@ __all__ = [
     "list_sessions",
     "live_peers",
     "load_meta",
+    "messaging",
     "paths_for",
     "peers",
     "probe_owner",

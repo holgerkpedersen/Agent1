@@ -194,16 +194,16 @@ SEED: dict[str, dict[str, Any]] = {
             "type like 'perf' only WARNS and the commit lands."
         ),
         # -- prompt cost ----------------------------------------------------
-        "tool-schema-prefill-cost": (
-            "Tool schemas are re-sent every request (no KV cache), a fixed "
-            "prefill tax: trim redundancy only; guarded by "
-            "tests/test_tool_schema_budget.py."
+        "prompt-prefill": (
+            "Prefill is the cost: tool schemas re-sent each call "
+            "(tests/test_tool_schema_budget.py) + block ORDER loses "
+            "cache_prompt=True (docs/SPEED_BRAINSTORM_GinnQYCPx5k.md)."
         ),
     },
     "files": {
         "agent_core/agent.py": (
-            "AgentCore (~464): state stores (~522), tool execution, chat_nlp "
-            "(~1372); Agent = AgentCore (~1881)."
+            "AgentCore (~472): state stores (~537), tool execution, chat_nlp "
+            "(~1414); Agent = AgentCore (~1923)."
         ),
         "agent_core/rich_render.py": (
             "render_markdown() previews LLM markdown via rich; plain print "

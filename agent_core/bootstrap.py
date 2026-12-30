@@ -124,6 +124,8 @@ from agent_core.modes import (
     is_plan_mode,
     plan_mode_system_suffix,
     plan_mode_turn_note,
+    propose_mode_system_suffix,
+    propose_mode_turn_note,
 )
 from agent_core.path_utils import resolve_path, safe_path
 from agent_core.workspace import resolve_workspace
@@ -293,6 +295,8 @@ __all__ = [
     "os",
     "plan_mode_system_suffix",
     "plan_mode_turn_note",
+    "propose_mode_system_suffix",
+    "propose_mode_turn_note",
     "provider_supports_streaming",
     "re",
     "read_skill",

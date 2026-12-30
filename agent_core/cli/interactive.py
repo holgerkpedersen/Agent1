@@ -456,11 +456,12 @@ def _build_chat_prompt(agent: "Agent", branch: str, now: datetime) -> str:
     "Communicating current shell").
     """
     from agent_core.shell_utils import detect_shell
+    from agent_core.modes import resolve_agent_mode
 
-    plan = getattr(agent, "is_plan_mode", None)
-    plan = bool(plan() if callable(plan) else False)
-    mode_tag = "[plan] " if plan else "[build] "
-    prompt_color = blue if plan else green
+    mode = resolve_agent_mode(agent)
+    read_only = mode in ("plan", "propose")
+    mode_tag = f"[{mode}] " if mode in ("plan", "propose") else "[build] "
+    prompt_color = blue if read_only else green
     shell = detect_shell()
     return (
         f"\n[{now:%Y-%m-%d %H:%M}] {branch} [shell: {shell}] "

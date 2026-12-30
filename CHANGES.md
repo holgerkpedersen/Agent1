@@ -1,3 +1,93 @@
+## 2026-12-29 - fix(kg): fold the two prompt-cost facts into one seeded line
+
+**Change**: the persisted knowledge graph had drifted from the seed and
+over-spent the prompt block. The live graph held 41 entries (over the 40-line
+cap) and two keys the seed no longer defined.
+
+- **`scripts/seed_kg.py`** — `facts/tool-schema-prefill-cost` and
+  `facts/prompt-prefix-cache-order` (added ad hoc this session) are replaced by
+  one curated line, `facts/prompt-prefill`, which states both costs and points
+  at `docs/SPEED_BRAINSTORM_GinnQYCPx5k.md` for the long prose. The seed now
+  renders 39/40 lines and 5066/6000 chars, so a session's own `kg add` still
+  fits — the seed had reached 40/40 lines once the new keys were counted,
+  which is what `test_seed_leaves_headroom_for_a_hand_added_entry` guards.
+  The `files/agent_core/agent.py` line-number pointers were refreshed
+  (`~472`/`~537`/`~1414`/`~1923`) to match the moved anchors.
+- **`agent_memory.json`** (untracked, local state) — re-seeded with
+  `--force --prune`: 39 added, 2 pruned, 39 entries total.
+- **`docs/kg-diagram.txt`**, **`docs/kg-diagram-compact.txt`** — regenerated
+  with `scripts/kg_diagram.py --width 68 --out`, which is the width
+  `tests/test_kg_diagram.py::test_docs_snapshots_are_current` checks.
+
+**Verification**: `python scripts/seed_kg.py --budget` -> `39 / 40 prompt
+lines`, `5066 / 6000 chars`, `fits the prompt caps`.
+`python scripts/seed_kg.py --force --prune` -> `39 added, 2 pruned
+(facts/prompt-prefix-cache-order, facts/tool-schema-prefill-cost), 39 entries
+total (4 sections)`. `python -m pytest tests/test_kg_seed.py
+tests/test_kg_diagram.py -q --no-cov` -> `72 passed`, both previously failing
+tests (`test_stored_graph_matches_the_seed`,
+`test_seed_leaves_headroom_for_a_hand_added_entry`,
+`test_docs_snapshots_are_current`) now green.
+
+## 2026-12-29 - feat(modes): add the read-only `propose` mode
+
+**Change**: a third session mode, `propose`. It has the same read-only toolset
+as `plan`, but the deliverable is the change itself as a reviewable diff
+bundle, not a task plan.
+
+- **`agent_core/modes.py`** — `MODE_PROPOSE`, `PROPOSE_MODE_TOOLS` (a distinct
+  frozenset over the plan-mode base, so the two modes can diverge later),
+  `is_propose_mode`, `current_mode`, `resolve_agent_mode`,
+  `propose_mode_system_suffix` and `propose_mode_turn_note`. `filter_tool_schemas`
+  and `check_tool_allowed` gained the propose branch, with its own
+  `_PROPOSE_REJECTION` text so a transcript says which mode blocked the call.
+  `resolve_agent_mode` reads an explicit `mode` attribute first and falls back
+  to the `is_propose_mode()` / `is_plan_mode()` predicates, so an older test
+  double still renders a prompt.
+- **`agent_core/agent.py`** — class-level `mode: str = MODE_BUILD` default (a
+  `__new__` test double reports build instead of raising), `current_mode()`,
+  `is_propose_mode()`, the propose suffix/turn-note in both system-prompt
+  paths, and `MODE_PROPOSE` accepted by the session-meta restore.
+- **`agent_core/commands/mode_cmd.py`** — `_MODE_REGISTRY` (build, plan,
+  propose) backs `available_modes()`, `mode_names()`, the help text and the
+  `mode show` listing; `mode propose` switches and explains the contract.
+- **`agent_core/cli/interactive.py`** — the chat prompt tag/colour now comes
+  from `resolve_agent_mode`, so it shows `[propose]` too.
+- **`agent_core/bootstrap.py`** — re-exports the two new mode helpers.
+- **`tests/test_propose_mode.py`** (new, 46 tests) and
+  **`tests/test_mode_resolution.py`** (new, 20 tests) — the mode texts, the
+  schema filter and executor rejection, the command, and the resolution
+  fallbacks.
+
+**Verification**: `python -m pytest tests/test_propose_mode.py
+tests/test_mode_resolution.py -q --no-cov` -> 66 passed.
+
+## 2026-12-29 - feat(session): inter-session mailbox (`send_to_session`)
+
+**Change**: sessions can message each other through one append-only file
+mailbox per session.
+
+- **`agent_core/session/messaging.py`** (new) — a message is one JSON file in
+  `.sessions/<id>/inbox/`, written atomically (tmp + `os.replace`), so two
+  processes can deliver without a shared index or a rewritten file. Ordering
+  uses exclusive-create sequence tokens (`.seq/`), never a clock; read state is
+  a `.read` marker beside the message. Delivery is best-effort: a missing or
+  locked target, or an unwritable inbox, records a failure (sender's
+  `outbox/delivery-failures.jsonl` plus `delivery_failures`) and returns
+  `None`. An unparseable session id that would escape the session root raises
+  `SessionError` instead of being delivered silently. `send_to_session` wraps
+  `send`; `register_tools(router)` exposes it on the legacy `tool_router`, but
+  it is not yet in `NLP_TOOL_NAMES` / `_nlp_tool_handlers`, so the live
+  conversational agent cannot call it yet (see `docs/OPEN_PLANS_OVERVIEW.md`
+  section 2.1).
+- **`agent_core/session/__init__.py`** — re-exports `messaging`.
+- **`tests/test_session_messaging.py`** (new, 48 tests) — round-trip, ordering
+  under a same-tick burst, sequence tokens, broadcast, failure paths, id
+  idempotency, path-traversal refusal and the tool wrapper.
+
+**Verification**: `python -m pytest tests/test_session_messaging.py -q
+--no-cov` -> 48 passed.
+
 ## 2026-12-28 - fix(model): stop hiding the Magnitude models in `model list`
 
 **Change**: the Magnitude provider was missing from the PRINTED listing. The

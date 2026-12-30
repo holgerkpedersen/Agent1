@@ -99,6 +99,8 @@ from agent_core.bootstrap import (  # explicit names (was: import *)
     PerfTracker,
     plan_mode_system_suffix,
     plan_mode_turn_note,
+    propose_mode_system_suffix,
+    propose_mode_turn_note,
     PlanCommand,
     provider_supports_streaming,
     re,
@@ -329,7 +331,12 @@ from agent_core.memory.persistence import (
     _save_memory,
     _record_llm_experience,
 )
-from agent_core.modes import MODE_PLAN
+from agent_core.modes import (
+    MODE_PLAN,
+    MODE_PROPOSE,
+    current_mode,
+    is_propose_mode,
+)
 from agent_core.session.context import (
     active_session,
     current_paths,
@@ -465,6 +472,13 @@ def _single_turn_guard(method: Any) -> Any:
 class AgentCore:
     """Main agent class with workspace management and tool execution."""
 
+    #: Boot-time session mode, so a partially-constructed instance (built
+    #: with ``__new__`` in tests, or one that failed half-way through
+    #: ``__init__``) still reports the default mode instead of raising
+    #: ``AttributeError`` from :meth:`is_plan_mode`.  The instance attribute
+    #: set in ``__init__`` shadows it as soon as the agent really boots.
+    mode: str = MODE_BUILD
+
     #: Historical default = Agent1's own checkout.  Kept as a *fallback* for
     #: callers that pass nothing; the authoritative resolution lives in
     #: :func:`agent_core.workspace.resolve_workspace` (explicit -> env -> cwd
@@ -569,7 +583,7 @@ class AgentCore:
         self.mode: str = MODE_BUILD
         if (
             self._session_meta is not None
-            and self._session_meta.mode in (MODE_BUILD, MODE_PLAN)
+            and self._session_meta.mode in (MODE_BUILD, MODE_PLAN, MODE_PROPOSE)
         ):
             self.mode = self._session_meta.mode
         self._load_memory()
@@ -747,19 +761,32 @@ class AgentCore:
         return _take_trace_effects(self, name, args)
 
     def set_mode(self, mode: str) -> None:
-        """Switch the session mode (``build`` | ``plan``).
+        """Switch the session mode (``build`` | ``plan`` | ``propose``).
 
         Unknown tags raise ``ValueError`` — the ``mode`` command validates
         before calling, so this is a programming-error guard, not a silent
         fallback to a mode the user did not ask for.
         """
-        if mode not in (MODE_BUILD, "plan"):
+        if mode not in (MODE_BUILD, MODE_PLAN, MODE_PROPOSE):
             raise ValueError(f"unknown mode: {mode!r}")
         self.mode = mode
 
+    def current_mode(self) -> str:
+        """The active session mode tag (``build`` when nothing is set).
+
+        One reader for the whole class: a partially-constructed agent (a
+        ``__new__`` test double, or a boot that failed half-way) must report
+        the build default rather than raise ``AttributeError``.
+        """
+        return current_mode(self.mode)
+
     def is_plan_mode(self) -> bool:
         """True while plan mode (read-only toolset) is active."""
-        return is_plan_mode(self.mode)
+        return is_plan_mode(self.current_mode())
+
+    def is_propose_mode(self) -> bool:
+        """True while propose mode (read-only, diff-bundle) is active."""
+        return is_propose_mode(self.current_mode())
 
     async def _execute_tool_call(self, name: str, args: dict[str, Any]) -> str:
         """Execute a native tool call from the NLP conversation.
@@ -1261,7 +1288,13 @@ class AgentCore:
                 {
                     "role": "system",
                     "content": _SYSTEM_PROMPT
-                    + (plan_mode_system_suffix() if self.is_plan_mode() else "")
+                    + (
+                        plan_mode_system_suffix()
+                        if self.is_plan_mode()
+                        else propose_mode_system_suffix()
+                        if self.is_propose_mode()
+                        else ""
+                    )
                     + _intent_mode_system_suffix()
                     + _normal_mode_system_suffix()
                     + _quiet_mode_system_suffix()
@@ -1285,7 +1318,11 @@ class AgentCore:
             + self._workspace_block()
             + self._semantic_memory_block(query)
             + self._file_history_block(query)
-            + (plan_mode_system_suffix() if self.is_plan_mode() else "")
+            + (
+                plan_mode_system_suffix()
+                if self.is_plan_mode()
+                else propose_mode_system_suffix() if self.is_propose_mode() else ""
+            )
             + _intent_mode_system_suffix()
             + _normal_mode_system_suffix()
             + _quiet_mode_system_suffix()
@@ -1314,7 +1351,7 @@ class AgentCore:
         wrapper around it.
         """
         self._ensure_original_goal(user_input)
-        if self.is_plan_mode() and (not images):
+        if (self.is_plan_mode() or self.is_propose_mode()) and (not images):
             if _agent_mod()._resolve_display_mode() != AgentDisplayMode.QUIET:
                 print(
                     yellow(
@@ -1322,7 +1359,12 @@ class AgentCore:
                         "blocked. Switch back with 'mode build' to apply changes."
                     )
                 )
-            user_input = f"{plan_mode_turn_note()}\n\n{user_input}"
+            note = (
+                propose_mode_turn_note()
+                if self.is_propose_mode()
+                else plan_mode_turn_note()
+            )
+            user_input = f"{note}\n\n{user_input}"
         hint = "" if images else self._skill_hint_block(user_input)
         if hint:
             user_input = f"{hint}\n\n{user_input}"
@@ -1733,7 +1775,7 @@ class AgentCore:
         self._turn_start_index = len(self._chat_history)
         self._load_memory()
         self._ensure_original_goal()
-        if meta.mode in (MODE_BUILD, MODE_PLAN):
+        if meta.mode in (MODE_BUILD, MODE_PLAN, MODE_PROPOSE):
             self.mode = meta.mode
         if meta.model:
             self._apply_session_model(
