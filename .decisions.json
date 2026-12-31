@@ -12634,5 +12634,103 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "620",
+    "date": "2026-12-30T19:47:33+00:00",
+    "title": "Change agent_core/contracts.py",
+    "context": "Written C:\\Dev\\Agent1\\agent_core\\contracts.py (9444 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified agent_core/contracts.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/contracts.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "621",
+    "date": "2026-12-30T19:48:06+00:00",
+    "title": "Change agent_core/security/path_utils.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\security\\path_utils.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/security/path_utils.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/security/path_utils.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "622",
+    "date": "2026-12-30T19:48:35+00:00",
+    "title": "Change tests/test_contracts.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_contracts.py (10672 bytes) [verify] py_compile ✓ [verify] ruff style 1 (advisory - do not edit again just for formatting): test_contracts.py:12: F401 [*] `os` imported",
+    "decision": "write modified tests/test_contracts.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_contracts.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "623",
+    "date": "2026-12-30T19:52:58+00:00",
+    "title": "Change docs/CONTRACTS_FROM_RATTLE.md",
+    "context": "Written C:\\Dev\\Agent1\\docs\\CONTRACTS_FROM_RATTLE.md (3165 bytes)",
+    "decision": "write modified docs/CONTRACTS_FROM_RATTLE.md without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "docs/CONTRACTS_FROM_RATTLE.md"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "624",
+    "date": "2026-12-30T21:42:40+00:00",
+    "title": "Delegated work to researcher researcher",
+    "context": "Created subagent 'researcher' with role 'researcher' (Researcher).",
+    "decision": "Handed part of the task to a researcheragent (researcher) instead of doing it inline.",
+    "rationale": "Delegation chosen during execution.",
+    "affected_files": [],
+    "tags": [
+      "autonomous",
+      "create_subagent"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

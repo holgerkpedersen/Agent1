@@ -6,10 +6,13 @@ that no operation escapes the configured workspace root directory.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from pathlib import Path
 from typing import Final
+
+from agent_core.contracts import Clause, contract
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,44 @@ class SecurityViolationError(Exception):
     pass
 
 
+@functools.lru_cache(maxsize=64)
+def _resolved_root(root_text: str) -> Path:
+    """Resolve a workspace root, cached.
+
+    The ``ensures`` clause checks containment on every call, and an uncached
+    ``Path.resolve`` costs ~50us of filesystem work there -- on the hot path of
+    every file operation.  A workspace root is stable for the life of a
+    process, so caching it by its original text is both correct and bounded
+    (a handful of distinct roots).
+    """
+    return Path(root_text).resolve(strict=False)
+
+
+def _result_is_inside_root(
+    workspace_root: Path, target_path: str, result: Path
+) -> bool:
+    """Ensures clause: the returned path never leaves *workspace_root*.
+
+    This is the promise the docstring has always made ("guaranteed to be
+    strictly inside *workspace_root*").  Stating it as a contract makes the
+    promise checked rather than described: any future edit that returns an
+    unresolved or escaping path fails here, not in a security review.
+
+    Never raises: a clause that raises would mask the caller's own error, and
+    an unanswerable comparison (a different Windows drive) is a failure.
+    """
+    try:
+        return Path(result).is_relative_to(_resolved_root(str(workspace_root)))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+@contract(
+    ensures=Clause(
+        _result_is_inside_root,
+        "the returned path is inside workspace_root",
+    ),
+)
 def normalize_path(workspace_root: Path, target_path: str) -> Path:
     """Resolve *target_path* relative to *workspace_root*.
 

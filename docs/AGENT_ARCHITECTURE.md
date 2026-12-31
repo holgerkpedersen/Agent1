@@ -350,6 +350,7 @@ per-entry embedding cache), `tests/test_semantic_search_wiring.py`,
 | `tool_dispatcher.py` | `ToolDispatcher` | Registry-based tool dispatch for structured tool calls |
 | `constants.py` | `KNOWN_MODELS`, `DEFAULT_MODEL`, `resolve_model()` | Model name resolution and persistence |
 | `path_utils.py` | `to_windows_path()` | Path normalization (Unix→Windows) |
+| `contracts.py` | `@contract(requires=…, ensures=…)` | Checked call contracts (runtime, unlike Rattle's proofs); see `docs/CONTRACTS_FROM_RATTLE.md` |
 | `entities.py` | `extract_signatures()` | Parse Python source for class/function signatures |
 | `context_management.py` | — | Context window management for LLM calls |
 | `config.py`, `config/schema.py` | — | Configuration loading and validation |

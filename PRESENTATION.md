@@ -372,6 +372,7 @@ Agent1/
 │   ├── tool_schemas.py       # Single source of truth: schemas == executable set
 │   ├── tool_dispatcher.py    # Registry-based tool dispatch
 │   ├── path_utils.py         # Workspace-aware path normalization
+│   ├── contracts.py          # Checked requires/ensures contracts (Rattle-style, runtime-checked)
 │   ├── file_system.py        # File I/O
 │   ├── file_searcher.py      # Deterministic pure-Python walker
 │   └── context_management.py # Correlation-ID propagation
