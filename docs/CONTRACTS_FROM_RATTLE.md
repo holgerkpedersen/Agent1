@@ -27,13 +27,30 @@ including inputs no test ever tries, and it costs nothing at run time.
 
 ```python
 @contract(ensures=Clause(_result_is_inside_root,
-                         "the returned path is inside workspace_root"))
+                         "the returned path is inside workspace_root",
+                         name="contained"))
 def normalize_path(workspace_root: Path, target_path: str) -> Path: ...
 ```
 
 Applied to one live, security-relevant promise:
 `security/path_utils.normalize_path` now declares the containment guarantee its
 docstring had always made in prose.
+
+Two more of Rattle's clause forms came across:
+
+**Named clauses.** Rattle writes `ensures hit { .. }` and `ensures miss { .. }`
+so a function with several promises can say which one it means. A `Clause` now
+takes `name=`, and the violation message carries it:
+`normalize_path: ensures clause violated -- contained: the returned path is
+inside workspace_root`. `contract_text` renders it back as Rattle does,
+`ensures contained { .. }`.
+
+**The pre-call state.** Rattle's clauses reach the value from before the call
+(`x.old`, `now.x`). An `ensures` clause may name `old` as a parameter and get a
+mapping of the arguments as they were on entry, so "the list did not grow" or
+"the count did not go down" is stated directly instead of being approximated
+from the arguments the body has already mutated. The snapshot is a deep copy,
+taken only when some clause actually names `old` — no wasted copy per call.
 
 ## Why it is smarter than plain Python
 
@@ -44,6 +61,8 @@ docstring had always made in prose.
 | checked on inputs tests never try | no | no | no | **yes** |
 | costs run time | no | yes | yes (switchable off) | **no** |
 | can state obligations of the *caller* | no | no | `requires` | `requires` |
+| a failing rule says *which* rule | only the message | no | clause `name` | `ensures NAME` |
+| can compare before vs after the call | no | with a hand-kept copy | `old` | `x.old` |
 | tools can introspect the rule | prose | no | `contracts_of` | compiler does |
 
 Three gains that plain Python does not give:

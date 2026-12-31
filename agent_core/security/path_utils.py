@@ -62,6 +62,7 @@ def _result_is_inside_root(
     ensures=Clause(
         _result_is_inside_root,
         "the returned path is inside workspace_root",
+        name="contained",
     ),
 )
 def normalize_path(workspace_root: Path, target_path: str) -> Path:

@@ -404,3 +404,205 @@ def test_the_clause_check_does_not_re_resolve_the_root(tmp_path: Path) -> None:
     info = path_utils._resolved_root.cache_info()
     assert info.misses == 1, "the root must be resolved once, not per check"
     assert info.hits == 4
+
+
+# ---------------------------------------------------------------------------
+# named clauses (Rattle: `ensures hit { .. }` / `ensures miss { .. }`)
+# ---------------------------------------------------------------------------
+
+
+def test_a_named_ensures_clause_reports_its_name() -> None:
+    """With several ``ensures``, the message must say WHICH one broke."""
+    name = "sorted"
+
+    @contract(ensures=Clause(lambda result: result == sorted(result),
+                             "result is sorted", name=name))
+    def unsorted() -> list[int]:
+        return [3, 1, 2]
+
+    with pytest.raises(ContractViolation) as excinfo:
+        unsorted()
+
+    err = excinfo.value
+    assert err.name == name
+    assert err.kind == "ensures"
+    assert f"{name}: result is sorted" in str(err)
+
+
+def test_an_unnamed_clause_keeps_the_plain_message() -> None:
+    """A clause without a name must not gain a stray label prefix."""
+
+    @contract(requires=Clause(lambda x: x > 0, "x is positive"))
+    def double(x: int) -> int:
+        return x * 2
+
+    with pytest.raises(ContractViolation) as excinfo:
+        double(-1)
+
+    err = excinfo.value
+    assert err.name == ""
+    assert "clause violated -- x is positive" in str(err)
+    assert ":" not in err.clause
+
+
+def test_only_the_failing_clause_of_several_is_reported() -> None:
+    """Two named clauses: the message names the one that actually broke."""
+
+    @contract(ensures=[
+        Clause(lambda result: len(result) > 0, "result is not empty",
+               name="non-empty"),
+        Clause(lambda result: len(result) % 2 == 0, "result has even length",
+               name="even-length"),
+    ])
+    def one_item() -> list[int]:
+        return [7]
+
+    with pytest.raises(ContractViolation) as excinfo:
+        one_item()
+
+    assert excinfo.value.name == "even-length"
+    assert "result has even length" in str(excinfo.value)
+
+
+def test_contract_text_renders_named_clauses_as_rattle_does() -> None:
+    """``contract_text`` is the docs surface, so it keeps the clause names."""
+
+    @contract(
+        requires=Clause(lambda x: x > 0, "x is positive", name="positive"),
+        ensures=[
+            Clause(lambda result: result > 0, "result is positive",
+                   name="hit"),
+            Clause(lambda result: result >= 0, "result is not negative"),
+        ],
+    )
+    def ident(x: int) -> int:
+        return x
+
+    text = contract_text(ident)
+    assert text.splitlines() == [
+        "requires positive { x is positive }",
+        "ensures hit { result is positive }",
+        "ensures { result is not negative }",
+    ]
+
+
+def test_a_named_clause_is_still_auditable() -> None:
+    """The name must survive on the declared clause for audits."""
+
+    clause = Clause(lambda result: True, "always", name="trivial")
+
+    @contract(ensures=clause)
+    def f() -> int:
+        return 1
+
+    assert f() == 1
+    assert contracts_of(f)["ensures"][0].name == "trivial"
+
+
+# ---------------------------------------------------------------------------
+# old -- the pre-call state (Rattle: `x.old` / `now.x`)
+# ---------------------------------------------------------------------------
+
+
+def test_ensures_can_compare_against_the_arguments_on_entry() -> None:
+    """``old`` is the arguments before the body could mutate them."""
+
+    @contract(ensures=Clause(lambda items, old: len(items) == len(old["items"]),
+                             "the list kept its length", name="same-length"))
+    def sift(items: list[int]) -> list[int]:
+        items.append(999)  # a body that breaks the promise
+        return items
+
+    with pytest.raises(ContractViolation) as excinfo:
+        sift([1, 2, 3])
+
+    assert excinfo.value.name == "same-length"
+    assert "the list kept its length" in str(excinfo.value)
+
+
+def test_old_is_a_deep_copy_not_a_live_alias() -> None:
+    """A mutated argument must still read as its entry value in ``old``."""
+
+    @contract(ensures=Clause(
+        lambda items, old: old["items"] == [1, 2, 3],
+        "old keeps the entry value",
+        name="old-frozen",
+    ))
+    def mutate(items: list[int]) -> None:
+        items[0] = 42
+        items.append(4)
+
+    items = [1, 2, 3]
+    mutate(items)  # the clause holds, so the call returns
+
+    assert items == [42, 2, 3, 4], "the body still ran and mutated the list"
+    assert contracts_of(mutate)["ensures"][0].name == "old-frozen"
+
+
+def test_a_clause_that_does_not_name_old_is_unaffected_by_it() -> None:
+    """Clauses that ignore ``old`` keep reading only what they name."""
+
+    @contract(ensures=Clause(lambda result: result == 1, "result is 1"))
+    def one() -> int:
+        return 1
+
+    assert one() == 1
+
+    clause = contracts_of(one)["ensures"][0]
+    assert clause.check({"result": 1, "old": {"anything": True}}) is True
+    assert clause.check({"result": 2, "old": {"anything": True}}) is False
+
+
+def test_a_passing_old_clause_returns_the_value() -> None:
+    """A contract that holds must stay invisible to the caller."""
+
+    @contract(ensures=Clause(
+        lambda result, old: len(result) <= len(old["items"]),
+        "sift never returns more items than it was given",
+        name="no-growth",
+    ))
+    def sift(items: list[int]) -> list[int]:
+        return [x for x in items if x > 0]
+
+    assert sift([1, -2, 3]) == [1, 3]
+
+
+def test_async_functions_get_old_too() -> None:
+    """The async wrapper snapshots on the same terms as the sync one."""
+
+    @contract(ensures=Clause(lambda items, old: len(items) == len(old["items"]),
+                             "the list kept its length", name="same-length"))
+    async def shrink(items: list[int]) -> list[int]:
+        items.pop()
+        return items
+
+    with pytest.raises(ContractViolation) as excinfo:
+        asyncio.run(shrink([1, 2]))
+
+    assert excinfo.value.name == "same-length"
+
+
+def test_the_snapshot_is_skipped_when_no_clause_names_old() -> None:
+    """A deep copy per call is a real cost; it must not happen needlessly."""
+    from agent_core import contracts as contracts_mod
+
+    calls: list[dict[str, object]] = []
+    real_snapshot = contracts_mod._snapshot
+
+    def counting_snapshot(bound: dict[str, object]) -> dict[str, object]:
+        calls.append(dict(bound))
+        return real_snapshot(bound)
+
+    @contract(ensures=Clause(lambda result: result == 2, "result is 2"))
+    def double(x: int) -> int:
+        return x * 2
+
+    assert double(1) == 2
+
+    contracts_mod._snapshot = counting_snapshot  # type: ignore[assignment]
+    try:
+        assert double(1) == 2
+    finally:
+        contracts_mod._snapshot = real_snapshot  # type: ignore[assignment]
+
+    assert calls == [], "no clause named old, so nothing may be snapshotted"

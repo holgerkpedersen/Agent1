@@ -963,5 +963,131 @@
     "resolved_at": "2026-12-29T21:06:04+00:00",
     "parent_card_id": "762de3e31ede42a09c63552885c982bd",
     "updated_at": "2026-12-29T21:26:47+00:00"
+  },
+  {
+    "id": "iss-general-kanban_ebf9defa82b84949b02d67a8ebf82008",
+    "title": "Idea: separate retry permission from recovery outcome for tool calls (arXiv 2610.15884)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:ebf9defa82b84949b02d67a8ebf82008"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2610.15884v4 - RetryBench: Separating Retry Permission from Recovery Outcomes in GPT Tool Use (2026-10-11)\n\n[evidence] RetryBench scores every retry decision three ways: retry permission (is the retry justified by an idempotency-key guarantee or proof the first call did NOT execute?), settled effects (duplicate or omitted writes), and completion. It replays each decision across all hidden execution worlds consistent with what the agent observed. Two prompt-sensitivity studies (1728 decisions, 4 software-engineering tasks) show decisions flip with phrasing: the same model reused a valid idempotency key in 10/40 decisions when the key was described as a \"Candidate recovery key\" but 39/40 when it was \"Alternative key string\"; retry rates also move 17-27 points when the retry option is listed first (option-order bias).\n\n[why here] Agent1 retries shell/tool calls and the bridge retries queue messages (retry_count / dead letters); today a retry is a bare policy flag with no distinction between \"the call never happened\" and \"the call may have landed\".\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\nBefore a retry, require an explicit permission signal and record why it was granted.\n\n1. Classify each outgoing tool call as idempotent / idempotency-keyed / non-idempotent at the call site, not at the retry site.\n2. Retry freely only with proof of non-execution (e.g. connection refused before write) or a key the previous attempt already used.\n3. Log the permission reason in the evidence line so a later audit can see it.\n4. Test the option-order and phrasing sensitivity: put the retry option last in any prompt that offers one.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "ebf9defa82b84949b02d67a8ebf82008"
+  },
+  {
+    "id": "iss-general-kanban_dde2a457debe4c70ad75940b2bf32268",
+    "title": "Idea: content-derived idempotency keys for agent writes (arXiv 2611.31554)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:dde2a457debe4c70ad75940b2bf32268"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2611.31554v1 - Agent Recovery Gone Wrong: Measuring Harm Beyond Duplicate Calls (2026-11-23)\n\n[evidence] Across 200 sampled AppWorld trajectories, 145 were confirmed partial executions (a block of several writes failed after some landed). 30 of 143 with a determinable outcome were followed by a harmful recovery, and the damage was still there at the end of the run: a weighted estimate of 24.6%. Two thirds of the harm was a duplicated effect, the rest deleted user data or made a wrong first-time write. A naive \"search for repeated calls\" rule caught 75% of duplications but only 41% of all harm. Model-supplied operation ids did not reduce harm (the model minted a fresh id for the same operation); an id derived from the call content would have matched the harmful write in 14-18 of the 30 cases.\n\n[why here] Agent1 issues writes from code blocks and shell commands, and a failed block is simply re-run. The workspace already keeps ledgers keyed by derived ids (issue ids, card ids), so a derived write identity fits the existing style.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\nGive every external write an identity derived from what it does, not from a model-chosen string.\n\n1. Hash the normalised operation (method, target, payload) into an operation id.\n2. Persist it before the call; on a re-run of the same block, consult the record first.\n3. Treat a content-id match on a write whose outcome is unknown as \"may have landed\" and require a read-back before writing again.\n4. Cover the wrong-first-time-write case separately: an id match does not help there, only a pre-write validation check does.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "dde2a457debe4c70ad75940b2bf32268"
+  },
+  {
+    "id": "iss-general-kanban_51485121ba084d1d854c7e0f8c6f7068",
+    "title": "Idea: dependency-guided failure attribution over agent traces (arXiv 2610.01256)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:51485121ba084d1d854c7e0f8c6f7068"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2610.01256v1 - DeFA: Dependency-Guided Failure Attribution for LLM Agents (2026-10-01)\n\n[evidence] The step that caused an error and the step where the error becomes visible can be many steps apart. DeFA builds an event dependency graph (protocol relations + semantic dependencies) over the trajectory, flags steps that may violate task requirements, propagates their effects forward, and then names the decisive error, the responsible agent and the error category. Long runs are segmented: the current segment keeps detail while other segments are summarised. It beats baselines on responsible-agent and exact-step accuracy, and using its diagnoses for skill evolution gave +6-15 points downstream.\n\n[why here] Agent1 records evidence lines, decisions logs and a mostly-empty failure picture: when a run goes wrong, the recorded signal is the symptom (loudest line), not the step that caused it.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\nTurn the existing evidence trail into a small dependency graph and point at the first bad step.\n\n1. Emit one event per step with its inputs (files read, ids resolved) and outputs.\n2. Link each event to the earlier events that produced its inputs.\n3. On a failing run, walk backwards along those links from the visible failure and report the first step whose output was wrong.\n4. Feed the diagnosis into the retrospective/skill-writing path instead of the bare error text.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "51485121ba084d1d854c7e0f8c6f7068"
+  },
+  {
+    "id": "iss-general-kanban_d54d8b4fd0bc44278722f09accf6fd0b",
+    "title": "Idea: fold/unfold history instead of irreversible context compaction (arXiv 2612.01681)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:d54d8b4fd0bc44278722f09accf6fd0b"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2612.01681v1 - Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents (2026-12-01)\n\n[evidence] Context windows of any size still suffer pollution and irreversible compaction. Self-Context puts a manager between the model and its harness with two halves: an editable working graph recording exploration attempts and their findings, and history management with fold (replace a stretch of interaction with a summary note) and unfold (restore the original text when it is needed again). Across three agent tasks it improves both task performance and interaction efficiency, because findings stay available for later decisions instead of being compacted away.\n\n[why here] Agent1's session context is trimmed/compacted by summarising, and a summary loses the verbatim evidence (file:line, exact command output) that later steps have to trust.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\nMake compaction reversible instead of destructive.\n\n1. When a context stretch is summarised, keep the original keyed by id and leave the id inside the summary note.\n2. Add a cheap \"restore <id>\" tool so the model can pull the original back instead of guessing.\n3. Keep the working findings in a small editable graph (attempt -> finding -> status) so a later step can re-read it directly.\n4. Measure: does restoring beat re-reading the file, in tokens and in correctness?",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "d54d8b4fd0bc44278722f09accf6fd0b"
+  },
+  {
+    "id": "iss-general-kanban_1543cd13f4074bf2befeffbcf9b36374",
+    "title": "Idea: origin-bound authority for semantic memory writes (arXiv 2606.24322)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:1543cd13f4074bf2befeffbcf9b36374"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2606.24322v1 - Securing LLM-Agent Long-Term Memory Against Poisoning: Non-Malleable, Origin-Bound Authority (2026-06-23)\n\n[evidence] A persistent memory is a poisoning surface: content stored in one session can steer a consequential action in a later session. Defences based on the content's trust score or on its derivation history are both malleable - the agent's own summarisation, a trusted-tool echo, or manufactured corroboration each launder an untrusted origin into a trusted-looking entry. The paper proves content- and lineage-based defence is unsound, that authority must be bound to the origin at write time, and that the binding must be non-malleable; their TMA-NM construction reaches 0% attack success across eight frontier models where existing defences fail (up to 68% success) at full legitimate utility.\n\n[why here] Agent1's semantic memory is a flat list of entries with importance/use_count and no notion of where a fact came from; a fact learned from an untrusted page is recalled exactly like one the user typed.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\nRecord provenance at write time and let it gate recall, not re-judgement at read time.\n\n1. Add an origin field to every semantic-memory entry (user-stated / repo-verified / tool-output / web / transcript) that only the writer can set.\n2. Keep the origin immutable: a summarisation or merge step copies it, never upgrades it.\n3. On recall, show the origin and require an explicit high-trust origin before a memory may justify an irreversible action.\n4. Never let corroboration from derived copies raise trust.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "1543cd13f4074bf2befeffbcf9b36374"
+  },
+  {
+    "id": "iss-general-kanban_fa2ec5b8670e457e84a7aff48174da1c",
+    "title": "Idea: measure the always-resident skill index as a token budget (arXiv 2609.35692, 2609.00065)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:fa2ec5b8670e457e84a7aff48174da1c"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2609.35692v1 - Report: Progressive Disclosure of Agent Skills (2026-09-28) and arXiv:2609.00065v2 - Scientific Agent Skills (2026-08-30)\n\n[evidence] Lazy-loading skills instead of inlining them improved skill-retrieval quality in a deployed agent but slightly degraded overall latency. A 163-skill library quantified its resident cost: the always-loaded one-line descriptions of all 163 skills take 7.1% of a 200k-token window, and the median documented workflow fits in 23.9% of it - but 29 of 46 workflows would overflow if every reference file were loaded. The lesson is that the index is cheap and the bodies are not, so the index needs its own budget.\n\n[why here] Agent1 already does progressive disclosure (skill index in the prompt, bodies loaded on demand via read_skill), but nothing measures the index cost or the per-skill hit rate, so a growing skills/ directory is an invisible tax on every turn.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\n1. Report the skill index block's token cost (count it) next to the perf view, like the prompt-cache hit rate idea.\n2. Log which skills each match actually loaded and which were loaded but unused.\n3. Cap the index: descriptions only, with a hard total budget and a reported overflow.\n4. Add a test that a skill body is never loaded eagerly.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "fa2ec5b8670e457e84a7aff48174da1c"
+  },
+  {
+    "id": "iss-general-kanban_ec1c175f51744af9b17fa159a7352b6b",
+    "title": "Idea: intent-classified plan reuse to cut repeated planning latency (arXiv 2512.21309)",
+    "category": "general",
+    "severity": "low",
+    "locations": [
+      "kanban:ec1c175f51744af9b17fa159a7352b6b"
+    ],
+    "status": "open",
+    "autonomy_level": 1,
+    "evidence": "[source] arXiv:2512.21309v2 - A Plan Reuse Mechanism for LLM-Driven Agent (2025-12-24)\n\n[evidence] Roughly 30% of the requests a deployed LLM-driven agent receives are identical or similar to an earlier one, yet the plan is regenerated from scratch (tens of seconds). Comparing raw request text makes similarity unusable, so AgentReuse classifies the request intent first and matches on that: 93% effective plan reuse rate, F1 0.9718 on similarity, and 93.12% latency reduction over a no-reuse baseline.\n\n[why here] Agent1 already caches implementations in .implement_cache.json and keeps per-card claims; a request repeated across sessions (same card, same fix command) still re-plans from nothing.\n\n[status] new idea, not yet vetted",
+    "suggested_approach": "Approach:\n1. Key the cache on a normalised intent (command + resolved card/issue + repo state fingerprint), not on the raw prompt text.\n2. Reuse a cached plan only when the fingerprint of the workspace still matches; otherwise fall back to a fresh plan.\n3. Report the hit rate; a stale-key reuse that produces a wrong plan is worse than the latency it saves.\n4. Start read-only: reuse for proposing a plan, never for skipping the verification step.",
+    "decision_ref": null,
+    "repair_ref": null,
+    "created_at": "2026-12-31T18:31:06+00:00",
+    "resolved_at": null,
+    "parent_card_id": "ec1c175f51744af9b17fa159a7352b6b"
   }
 ]
