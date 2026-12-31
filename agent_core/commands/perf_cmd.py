@@ -43,6 +43,66 @@ def _reset_prompt_cache_stats() -> None:
     except Exception:
         logger.debug("prompt cache stats reset failed", exc_info=True)
 
+
+def _agent_workspace(agent: Any) -> tuple[str | None, int | None]:
+    """Return the agent's effective workspace dir and its context window.
+
+    Both are best-effort: ``None`` when the agent exposes no accessor (test
+    doubles, minimal harnesses) or when the provider has no known limit.
+    """
+    workspace: str | None = None
+    accessor = getattr(agent, "_effective_ws_dir", None)
+    if callable(accessor):
+        try:
+            workspace = str(accessor())
+        except Exception:
+            workspace = None
+    window: int | None = None
+    try:
+        from agent_core.llm.context_budget import provider_context_limit
+
+        provider = getattr(getattr(agent, "llm", None), "_provider", None)
+        window = provider_context_limit(provider)
+    except Exception:
+        window = None
+    return workspace, window
+
+
+def _skill_index_stats(
+    workspace: str | None = None,
+    context_window: int | None = None,
+) -> dict[str, Any]:
+    """Return the always-resident skill index cost + usage counters.
+
+    Empty dict when the workspace is unknown or the measurement fails — the
+    perf view must never break because a skills/ directory is unreadable.
+    """
+    if not workspace:
+        return {}
+    try:
+        from agent_core.skills import (
+            skill_usage_stats_compact,
+            workspace_index_budget,
+        )
+
+        stats = workspace_index_budget(workspace, context_window=context_window)
+        if not stats:
+            return {}
+        stats["usage"] = skill_usage_stats_compact()
+        return stats
+    except Exception:
+        logger.debug("skill index stats unavailable", exc_info=True)
+        return {}
+
+
+def _reset_skill_usage_stats() -> None:
+    try:
+        from agent_core.skills import reset_skill_usage_stats
+
+        reset_skill_usage_stats()
+    except Exception:
+        logger.debug("skill usage stats reset failed", exc_info=True)
+
 #: Command-timing history in the same state dir as ``CHAT_HISTORY_JSON_PATH``
 #: (B5): loaded at first use and written back after every record, so timings
 #: survive a restart.  Atomic tmp + os.replace, bounded to the newest
@@ -188,17 +248,74 @@ class PerfCommand(Command):
             print("    Per-command: no attributed template lookups yet.")
         print()
 
+    @staticmethod
+    def _print_skill_index(
+        workspace: str | None = None,
+        context_window: int | None = None,
+    ) -> None:
+        """Report the always-resident skill index cost and its load rate.
+
+        The index is in EVERY system prompt while the bodies are only read on
+        demand (``read_skill``), so this is the per-turn tax of a growing
+        ``skills/`` directory, plus how often an advertised skill is loaded.
+        """
+        stats = _skill_index_stats(workspace, context_window)
+        if not stats:
+            return
+        usage = stats.get("usage") or {}
+        pct = stats.get("pct_of_window")
+        print("  Skill index (always resident):")
+        print(
+            f"    {stats.get('listed', 0)}/{stats.get('skills', 0)} listed  "
+            f"{stats.get('chars', 0)} chars  ~{stats.get('tokens', 0)} tokens"
+            + (f"  ({pct}% of window)" if pct is not None else "")
+        )
+        overflow = (
+            f"YES ({stats.get('omitted', 0)} omitted)"
+            if stats.get("overflow")
+            else "no"
+        )
+        print(
+            f"    budget {stats.get('budget_chars', 0)} chars  "
+            f"descriptions {stats.get('description_share_pct', 0.0)}%  "
+            f"overflow: {overflow}"
+        )
+        print(
+            f"    usage: {usage.get('total_loaded', 0)} loads / "
+            f"{usage.get('total_advertised', 0)} advertisements"
+            + (
+                f", {usage['advertised_unloaded']} advertised-never-loaded"
+                if usage.get("advertised_unloaded")
+                else ""
+            )
+        )
+        hist = usage.get("load_rate_hist") or {}
+        if hist:
+            parts = [
+                f"{k}% x{v}"
+                for k, v in hist.items()
+                if k != "never-advertised"
+            ]
+            if hist.get("never-advertised"):
+                parts.append(f"never-advertised x{hist['never-advertised']}")
+            print("    load rate: " + ", ".join(parts))
+        print()
+
     async def execute(self, args: list[str], agent: "Agent") -> bool:
         if "--reset" in args:
             PerfTracker.reset()
+            _reset_skill_usage_stats()
             print("  Performance and prompt-cache stats cleared.")
             return True
+
+        workspace, window = _agent_workspace(agent)
 
         if "--detail" in args:
             records = PerfTracker.detail()
             if not records:
                 print("  No commands executed yet.")
                 self._print_prompt_cache()
+                self._print_skill_index(workspace, window)
                 return True
             print(f"\n  Execution log ({len(records)} entries):\n")
             for r in records:
@@ -213,6 +330,7 @@ class PerfCommand(Command):
                 )
             print()
             self._print_prompt_cache()
+            self._print_skill_index(workspace, window)
             return True
 
         if "--html" in args:
@@ -229,6 +347,7 @@ class PerfCommand(Command):
         if not summary:
             print("  No commands executed yet.")
             self._print_prompt_cache()
+            self._print_skill_index(workspace, window)
             return True
 
         total_calls = sum(s["calls"] for s in summary)
@@ -261,6 +380,7 @@ class PerfCommand(Command):
             )
         print()
         self._print_prompt_cache()
+        self._print_skill_index(workspace, window)
 
         return True
 

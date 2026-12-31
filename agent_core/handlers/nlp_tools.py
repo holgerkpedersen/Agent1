@@ -37,6 +37,7 @@ from agent_core.pytest_gate import effective_repo_root as _effective_repo_root
 from agent_core.run_background_guard import (
     listener_launch_refusal as _listener_launch_refusal,
 )
+from agent_core.skills import record_skill_loaded
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from agent import Agent
@@ -1100,6 +1101,12 @@ async def _nlp_read_skill(agent: "Agent", args: dict[str, Any]) -> str:
         logger.exception("read_skill failed:\n")
         return f"Skill error: could not load skill {name!r}."
     _agent_attr(agent, "_note_effect")(str(page.skill.path))
+    try:
+        # "Loaded": the body really entered context (the other half of the
+        # advertised-vs-loaded hit rate).  Bookkeeping must never fail a call.
+        record_skill_loaded(page.skill.name)
+    except Exception:
+        logger.debug("skill load recording failed", exc_info=True)
     return format_skill_page(page)
 
 

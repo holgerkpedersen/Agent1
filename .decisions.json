@@ -12732,5 +12732,65 @@
     "status": "active",
     "category": "autonomous",
     "source": "agent"
+  },
+  {
+    "id": "625",
+    "date": "2026-12-31T22:48:30+00:00",
+    "title": "Change agent_core/skills.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\skills.py [verify] py_compile ✓ [verify] ruff ✗ 6 blocking: skills.py:686: F821 Undefined name `_PROSE_CHARS_PER_TOKEN`; skills.py:756: F821 Undefined name `Counter`; s",
+    "decision": "edit modified agent_core/skills.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/skills.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "626",
+    "date": "2026-12-31T22:51:08+00:00",
+    "title": "Change agent_core/commands/perf_cmd.py",
+    "context": "Edited C:\\Dev\\Agent1\\agent_core\\commands\\perf_cmd.py [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "edit modified agent_core/commands/perf_cmd.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "agent_core/commands/perf_cmd.py"
+    ],
+    "tags": [
+      "autonomous",
+      "edit"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
+  },
+  {
+    "id": "627",
+    "date": "2026-12-31T22:52:14+00:00",
+    "title": "Change tests/test_skill_index_budget.py",
+    "context": "Written C:\\Dev\\Agent1\\tests\\test_skill_index_budget.py (8800 bytes) [verify] py_compile ✓ [verify] ruff ✓",
+    "decision": "write modified tests/test_skill_index_budget.py without that path being named in the request.",
+    "rationale": "Chosen during execution to advance the task.",
+    "affected_files": [
+      "tests/test_skill_index_budget.py"
+    ],
+    "tags": [
+      "autonomous",
+      "write"
+    ],
+    "contradictions": [],
+    "resolved_by": null,
+    "status": "active",
+    "category": "autonomous",
+    "source": "agent"
   }
 ]

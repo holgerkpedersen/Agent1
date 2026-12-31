@@ -37,6 +37,7 @@ from __future__ import annotations
 import difflib
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
@@ -56,6 +57,13 @@ MAX_SKILLS = 30
 
 #: Char budget for the whole injected index block.
 MAX_INDEX_CHARS = 4000
+
+#: Characters per token for the index-cost REPORT (English prose + paths).
+#: The server measured ~5.0 for prose; 4.0 is the usual prose heuristic and
+#: is used here so a reported cost never understates the real one.  This is a
+#: reporting figure only — budgeting still uses the conservative
+#: :data:`~agent_core.llm.context_budget.CHARS_PER_TOKEN` (1.5).
+_PROSE_CHARS_PER_TOKEN = 4.0
 
 #: Frontmatter field limits (a description is a prompt line, not an essay).
 MAX_NAME_CHARS = 64
@@ -657,6 +665,178 @@ def load_skill_index(workspace: str | Path) -> str:
     except Exception:
         logger.exception("Skill index unavailable:\n")
         return ""
+
+
+# ---------------------------------------------------------------------------
+# Index cost measurement (arXiv 2609.35692: progressive disclosure)
+# ---------------------------------------------------------------------------
+#
+# The index is resident in EVERY system prompt, so its cost is a per-turn tax
+# that grows with ``skills/``; the bodies are not (they only enter context via
+# an explicit ``read_skill`` call).  Measuring that tax needs an honest token
+# estimate for a SINGLE string: :mod:`agent_core.llm.context_budget` sizes
+# whole provider prompts, and :func:`estimate_tokens` measures an
+# over-estimate that is correct for budgeting but wrong for reporting.  The
+# chat prompt here is English prose plus a few paths, so the server-measured
+# ratio for prose is the right one.
+
+
+def estimate_index_tokens(text: str) -> int:
+    """Estimated tokens for one prompt block (prose ratio, never 0 for text).
+
+    Uses the prose characters-per-token figure measured on the local server
+    (see :data:`~agent_core.llm.context_budget.CHARS_PER_TOKEN` and its
+    comment); the conservative all-content value would overstate the cost of
+    an English index by ~3x.  Empty text costs 0 tokens.
+    """
+    if not text:
+        return 0
+    return max(1, int(len(text) / _PROSE_CHARS_PER_TOKEN))
+
+
+def skill_index_budget(
+    skills: Sequence[Skill],
+    *,
+    context_window: int | None = None,
+) -> dict[str, Any]:
+    """Measure the always-resident skill index (the progressive-disclosure tax).
+
+    Returns ``chars``/``tokens`` for the block :func:`skill_index_block` would
+    inject, ``overflow``: True when the listing had to be cut to fit
+    :data:`MAX_INDEX_CHARS` (``omitted`` names how many skills lost their
+    entry), ``description_share``: how much of that cost is descriptions, and
+    ``pct_of_window`` when *context_window* tokens is known.  Pure + never
+    raises, so it can be shown in the perf view every turn.
+    """
+    block = skill_index_block(skills)
+    listed = [s for s in skills if f"- {s.name} — " in block]
+    omitted = max(0, len(skills) - len(listed))
+    description_chars = sum(
+        len(f"- {s.name} — {s.description}")
+        + len(f" (use when: {s.when_to_use})" if s.when_to_use else "")
+        for s in listed
+    )
+    tokens = estimate_index_tokens(block)
+    pct: float | None = None
+    if context_window and context_window > 0:
+        pct = round(tokens / context_window * 100.0, 2)
+    return {
+        "skills": len(skills),
+        "listed": len(listed),
+        "omitted": omitted,
+        "chars": len(block),
+        "tokens": tokens,
+        "budget_chars": MAX_INDEX_CHARS,
+        "overflow": omitted > 0,
+        "description_chars": description_chars,
+        "description_share_pct": (
+            round(description_chars / len(block) * 100.0, 1) if block else 0.0
+        ),
+        "pct_of_window": pct,
+    }
+
+
+def workspace_index_budget(
+    workspace: str | Path,
+    *,
+    context_window: int | None = None,
+) -> dict[str, Any]:
+    """Discover the workspace skills and measure their index; never raises."""
+    try:
+        return skill_index_budget(
+            discover_skills(workspace), context_window=context_window
+        )
+    except Exception:
+        logger.exception("Skill index budget unavailable:\n")
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# Which skills were advertised, then actually loaded (hit rate)
+# ---------------------------------------------------------------------------
+#
+# "Advertised" = matched by the per-turn skill hint (cheap, no LLM call), or
+# listed in the system-prompt index.  "Loaded" = an explicit ``read_skill``
+# call whose body entered context.  A skill that is repeatedly advertised but
+# never loaded is index cost with no payoff; one loaded without ever being
+# advertised means the hint matcher missed a real trigger.
+
+_ADVERTISED: Counter[str] = Counter()
+_LOADED: Counter[str] = Counter()
+
+
+def record_skill_advertised(skill_name: str) -> None:
+    """Count one hint advertisement of *skill_name* (empty name is ignored)."""
+    name = (skill_name or "").strip()
+    if name:
+        _ADVERTISED[name] += 1
+
+
+def record_skill_loaded(skill_name: str) -> None:
+    """Count one ``read_skill`` load of *skill_name* (empty name is ignored)."""
+    name = (skill_name or "").strip()
+    if name:
+        _LOADED[name] += 1
+
+
+def skill_usage_stats() -> dict[str, Any]:
+    """Per-skill advertised/loaded counters plus derived load rates.
+
+    ``skills`` maps name → ``{advertised, loaded, load_rate_pct}``, where
+    ``load_rate_pct`` is ``loaded / advertised`` (``None`` when the skill was
+    never advertised, so an un-advertised but loaded skill is visible rather
+    than silently reported as 0%).  ``advertised_unloaded`` lists the pure
+    tax: skills advertised at least once and never loaded.
+    """
+    per_skill: dict[str, dict[str, Any]] = {}
+    for name in sorted(set(_ADVERTISED) | set(_LOADED)):
+        advertised = _ADVERTISED.get(name, 0)
+        loaded = _LOADED.get(name, 0)
+        rate: float | None = (
+            round(loaded / advertised * 100.0, 1) if advertised else None
+        )
+        per_skill[name] = {
+            "advertised": advertised,
+            "loaded": loaded,
+            "load_rate_pct": rate,
+        }
+    return {
+        "skills": per_skill,
+        "total_advertised": sum(_ADVERTISED.values()),
+        "total_loaded": sum(_LOADED.values()),
+        "advertised_unloaded": [
+            name
+            for name, st in per_skill.items()
+            if st["advertised"] and not st["loaded"]
+        ],
+    }
+
+
+def skill_usage_stats_compact() -> dict[str, Any]:
+    """Histogram form of :func:`skill_usage_stats` for persisted metrics."""
+    stats = skill_usage_stats()
+    rate_hist: dict[str, int] = Counter()
+    for st in stats["skills"].values():
+        rate = st["load_rate_pct"]
+        if rate is None:
+            bucket = "never-advertised"
+        else:
+            lo = int(rate // 25) * 25
+            bucket = f"{lo}-{lo + 25}"
+        rate_hist[bucket] += 1
+    return {
+        "skills": len(stats["skills"]),
+        "total_advertised": stats["total_advertised"],
+        "total_loaded": stats["total_loaded"],
+        "advertised_unloaded": len(stats["advertised_unloaded"]),
+        "load_rate_hist": dict(sorted(rate_hist.items())),
+    }
+
+
+def reset_skill_usage_stats() -> None:
+    """Clear the advertised/loaded counters (used by ``perf --reset``)."""
+    _ADVERTISED.clear()
+    _LOADED.clear()
 
 
 # ---------------------------------------------------------------------------

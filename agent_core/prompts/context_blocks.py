@@ -48,6 +48,7 @@ from agent_core.skills import (
     discover_skills,
     load_skill_index,
     match_skills_for_input,
+    record_skill_advertised,
     skill_hint_block,
 )
 from agent_core.session.context import current_paths
@@ -162,6 +163,13 @@ def _skill_hint_block(agent: "Agent", user_input: str) -> str:
         if _agent_mod()._resolve_display_mode() != AgentDisplayMode.QUIET:
             names = ", ".join((s.name for s in matched))
             print(yellow(f"  [skill-hints] matched: {names}"))
+        try:
+            # "Advertised": the hint cost index tokens this turn.  The load
+            # counter (read_skill) is the other half of the hit rate.
+            for skill in matched:
+                record_skill_advertised(skill.name)
+        except Exception:
+            logger.debug("skill advertisement recording failed", exc_info=True)
         return skill_hint_block(matched)
     except Exception:
         logger.exception("Skill hint unavailable:\n")

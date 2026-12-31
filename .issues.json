@@ -1062,15 +1062,16 @@
     "locations": [
       "kanban:fa2ec5b8670e457e84a7aff48174da1c"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "[source] arXiv:2609.35692v1 - Report: Progressive Disclosure of Agent Skills (2026-09-28) and arXiv:2609.00065v2 - Scientific Agent Skills (2026-08-30)\n\n[evidence] Lazy-loading skills instead of inlining them improved skill-retrieval quality in a deployed agent but slightly degraded overall latency. A 163-skill library quantified its resident cost: the always-loaded one-line descriptions of all 163 skills take 7.1% of a 200k-token window, and the median documented workflow fits in 23.9% of it - but 29 of 46 workflows would overflow if every reference file were loaded. The lesson is that the index is cheap and the bodies are not, so the index needs its own budget.\n\n[why here] Agent1 already does progressive disclosure (skill index in the prompt, bodies loaded on demand via read_skill), but nothing measures the index cost or the per-skill hit rate, so a growing skills/ directory is an invisible tax on every turn.\n\n[status] new idea, not yet vetted",
+    "evidence": "[source] arXiv:2609.35692v1 - Report: Progressive Disclosure of Agent Skills (2026-09-28) and arXiv:2609.00065v2 - Scientific Agent Skills (2026-08-30)\n\n[evidence] Lazy-loading skills instead of inlining them improved skill-retrieval quality in a deployed agent but slightly degraded overall latency. A 163-skill library quantified its resident cost: the always-loaded one-line descriptions of all 163 skills take 7.1% of a 200k-token window, and the median documented workflow fits in 23.9% of it - but 29 of 46 workflows would overflow if every reference file were loaded. The lesson is that the index is cheap and the bodies are not, so the index needs its own budget.\n\n[why here] Agent1 already does progressive disclosure (skill index in the prompt, bodies loaded on demand via read_skill), but nothing measures the index cost or the per-skill hit rate, so a growing skills/ directory is an invisible tax on every turn.\n\n[status] new idea, not yet vetted\n[note] picking this up: measure skill index token cost + per-skill load/hit rate\n[note] [done] Implemented the always-resident skill-index cost meter: estimate_index_tokens + skill_index_budget + workspace_index_budget report the index block's chars/tokens, overflow (omitted entries past MAX_INDEX_CHARS), description_share and pct_of_window; record_skill_advertised / record_skill_loaded + skill_usage_stats(+_compact) give the advertised-vs-loaded hit rate and the advertised-never-loaded tax; the perf view prints the block. Tests: tests/test_skill_index_budget.py (23 passing) including a regression test that a skill body is never loaded eagerly.",
     "suggested_approach": "Approach:\n1. Report the skill index block's token cost (count it) next to the perf view, like the prompt-cache hit rate idea.\n2. Log which skills each match actually loaded and which were loaded but unused.\n3. Cap the index: descriptions only, with a hard total budget and a reported overflow.\n4. Add a test that a skill body is never loaded eagerly.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-12-31T18:31:06+00:00",
-    "resolved_at": null,
-    "parent_card_id": "fa2ec5b8670e457e84a7aff48174da1c"
+    "resolved_at": "2026-12-31T23:14:20+00:00",
+    "parent_card_id": "fa2ec5b8670e457e84a7aff48174da1c",
+    "updated_at": "2026-12-31T22:46:36+00:00"
   },
   {
     "id": "iss-general-kanban_ec1c175f51744af9b17fa159a7352b6b",

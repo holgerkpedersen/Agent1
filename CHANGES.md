@@ -1,3 +1,29 @@
+## 2026-12-31 - feat(skills): measure the always-resident skill index
+
+**Change**: the arXiv idea "measure the always-resident skill index as a token
+budget" (arXiv 2609.35692, 2609.00065) is implemented. Progressive disclosure
+was already in place (index in the prompt, bodies on demand), but nothing
+counted the index's resident cost or the per-skill hit rate.
+
+- `agent_core/skills.py` — `skill_index_budget()` + `workspace_index_budget()`
+  report the index block's chars/tokens, `pct_of_window`, `description_share_pct`
+  and an `overflow` flag with the number of omitted entries past
+  `MAX_INDEX_CHARS`. `record_skill_advertised()` / `record_skill_loaded()` feed
+  `skill_usage_stats()` (+ `skill_usage_stats_compact()`, a 25%-bucket load-rate
+  histogram) so an advertised-never-loaded skill is visible as a tax.
+- `agent_core/handlers/nlp_tools.py` — the `read_skill` handler calls
+  `record_skill_loaded()` when a body is actually loaded; the index print calls
+  `record_skill_advertised()`.
+- `agent_core/commands/perf_cmd.py` — the perf view prints the index cost, the
+  overflow line and the usage/histogram counters; `--reset` clears the counters.
+- `agent_core/prompts/context_blocks.py`, `agent_core/bootstrap.py` — wire the
+  counters into the turn path.
+
+**Verification**: `tests/test_skill_index_budget.py` (23 tests) covers the
+budget maths, the empty/zero-window cases, the overflow report and a regression
+test that a skill body is never loaded eagerly. Full skills/perf selection:
+272 passed. `ruff check` on the touched packages: all checks passed.
+
 ## 2026-12-30 - docs(speed): two extra costs found in a second measurement pass
 
 **Change**: `docs/SPEED_BRAINSTORM_GinnQYCPx5k.md` gained a "Second pass"
