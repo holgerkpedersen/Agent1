@@ -54,6 +54,8 @@ was checked against the current source, not against the plan text.
 | 5 | Turns recorded experience into better prompts | `.docs/2026-09-10_12-21-45` — closing the memory loop | No code in `agent_core/` calls `search_experiences`, `list_experiences` or `get_experience`. The tools do exist in `mcp_servers/memory.py` and are exposed to the LLM through `mcp.json` (`memory`, `expose_to_llm: true`). `agent_core/memory/evolution.py` and `agent_core/memory/recorder.py` do not exist. |
 | 6 | Expose the session mailbox to the running agent | open issue `iss-general-kanban_73877d2ffd26406ea6ca0edacd48958e` — inter-session communication | The mailbox exists (section 3), but `send_to_session` is in neither `NLP_TOOL_NAMES` (`agent_core/tool_schemas.py`) nor `_nlp_tool_handlers` (`agent_core/handlers/nlp_tools.py:580`), so the live agent cannot call it. `register_tools` (`agent_core/session/messaging.py:536`) has no production caller. |
 
+**Implementation status (2026-12-29):** T1 (`MODE_PROPOSE` in `agent_core/modes.py`), T2 (`send_to_session` in `agent_core/session/messaging.py`) and T7 (per-provider catalog split in `agent_core/commands/model_cmd_catalog.py` plus `tests/test_model_cmd_catalog.py`) are implemented. T3-T6 (egress policy, Gmail read-only OAuth, KV-cache indexer, memory evolution) remain open.
+
 ### 2.1 Inter-session communication (the remaining half)
 
 The storage half shipped on 2026-12-29: the append-only mailbox in
@@ -135,13 +137,17 @@ Plans for other workspaces. Do not run them here:
 
 No `plan_proposed.md` covers these items:
 
-1. Split the Python files above 100 KB. Six Python files pass the limit:
-   `implement_cmd.py` (185 KB, down from 210 KB after the error-analysis
-   split into `implement_error_analysis.py`), `fix_cmd.py` (164 KB),
-   `tests/test_tool_loop_nlp.py` (134 KB), `tests/test_optimize_cmd.py`
-   (118 KB), `optimize_cmd.py` (117 KB) and `tool_loop.py` (111 KB, down
-   from 162 KB after the compaction and display module splits).
-   `model_cmd.py` is 99.5 KB, so it is below the limit.
+1. Split the Python files above 100 KB. Six Python files exceed the limit:
+   `implement_cmd.py` (189555 B, 185.1 KiB, down from 210 KB after the
+   error-analysis split into `implement_error_analysis.py`),
+   `fix_cmd.py` (168407 B, 164.5 KiB), `tests/test_tool_loop_nlp.py`
+   (137451 B, 134.2 KiB), `tests/test_optimize_cmd.py` (121002 B,
+   118.2 KiB), `optimize_cmd.py` (120219 B, 117.4 KiB) and
+   `tool_loop.py` (113489 B, 110.8 KiB, down from 162 KB after the
+   compaction and display module splits).
+   `model_cmd.py` is now 91520 B (89.4 KiB) after the per-provider catalog
+   split into `agent_core/commands/model_cmd_catalog.py` (12154 B,
+   11.9 KiB); its grandfather cap is gone.
    A gate now measures file size: `tests/test_python_file_size_ratchet.py`
    fails on any shipped `.py` over 100 KiB that is not grandfathered, and
    each grandfathered file carries an exact byte cap that may only go DOWN.
