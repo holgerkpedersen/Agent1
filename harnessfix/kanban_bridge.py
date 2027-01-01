@@ -55,6 +55,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 
+from agent_core.retry_permission import (
+    IDEMPOTENT,
+    KEYED,
+    NON_IDEMPOTENT,
+    RetryLedger,
+    RetryPermission,
+    check_retry_permission,
+)
+
 logger = logging.getLogger(__name__)
 
 #: Transient OS error codes worth retrying inside a guarded atomic write.
@@ -1284,7 +1293,41 @@ def _dead_letter_dir(queue_dir: Path) -> Path:
     )
 
 
-def _record_failure(queue_dir: Path, msg: dict[str, Any]) -> None:
+#: Declared effect class per inbound op (see agent_core.retry_permission).
+#: The class sits next to the handlers because they are what knows what the op
+#: does to the world: creating an issue can DUPLICATE, so a retry needs proof
+#: the first attempt did nothing; update/move/delete set a field, so re-applying
+#: them converges on the same state; a work claim is keyed by the card id.
+_INBOUND_OP_EFFECT_CLASS: Dict[str, str] = {
+    "card_create": NON_IDEMPOTENT,
+    "card_update": IDEMPOTENT,
+    "card_move": IDEMPOTENT,
+    "card_delete": IDEMPOTENT,
+    "card_work": KEYED,
+}
+
+#: Retry decisions for the current process, for auditing what was retried and
+#: on which justification (a card asks: was the retry permitted, or lucky?).
+INBOUND_RETRY_LEDGER = RetryLedger()
+
+
+def _write_dead_letter(
+    queue_dir: Path, msg: dict[str, Any], reason: str | None = None
+) -> Path:
+    """Persist a message to the dead-letter directory. Returns the file path."""
+    dl_dir = _dead_letter_dir(queue_dir)
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    dl_file = dl_dir / f"seq_{msg.get('seq', '?')}.jsonl"
+    record = dict(msg)
+    if reason:
+        record["dead_letter_reason"] = reason
+    dl_file.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    return dl_file
+
+
+def _record_failure(
+    queue_dir: Path, msg: dict[str, Any], *, proven_not_executed: bool = False
+) -> None:
     """Persist an incremented retry_count so retries can actually accumulate.
 
     The queue is an append-only JSONL log, so a failed message is rewritten at
@@ -1302,12 +1345,46 @@ def _record_failure(queue_dir: Path, msg: dict[str, Any]) -> None:
     """
     retry_count = int(msg.get("retry_count", 0)) + 1
     msg["retry_count"] = retry_count
+    op = str(msg.get("op") or "")
+
+    # Retry permission (agent_core.retry_permission): the retry class is declared
+    # per op.  A handler that returned False proved it did nothing — every
+    # handler returns False only from its up-front validation, before any
+    # write — so the retry is permitted; an UNKNOWN op has no declared class
+    # and therefore gets no permission, only the bounded retry budget below.
+    # Without this gate a non-idempotent op was retried on the bare fact that a
+    # handler said "no", with nothing recording WHY the repeat was safe.
+    effect_class = _INBOUND_OP_EFFECT_CLASS.get(op)
+    if effect_class is not None:
+        permission: RetryPermission | None = check_retry_permission(
+            effect_class=effect_class,
+            previous_key=msg.get("source_id"),
+            idempotency_key=msg.get("source_id"),
+            proven_not_executed=proven_not_executed,
+        )
+    else:
+        permission = None
+        logger.warning(
+            "No retry permission for op=%r (no declared effect class); "
+            "attempt %d/%d uses the bounded budget only",
+            op,
+            retry_count,
+            MAX_RETRIES,
+        )
+    msg["_retry_permission"] = (
+        permission.as_evidence()
+        if permission is not None
+        else "[retry] permission refused: unknown_effect_class"
+    )
+    if permission is not None:
+        INBOUND_RETRY_LEDGER.record(
+            key=str(msg.get("source_id") or msg.get("seq")),
+            permission=permission,
+            attempt=retry_count,
+        )
 
     if retry_count >= MAX_RETRIES:
-        dl_dir = _dead_letter_dir(queue_dir)
-        dl_dir.mkdir(parents=True, exist_ok=True)
-        dl_file = dl_dir / f"seq_{msg.get('seq', '?')}.jsonl"
-        dl_file.write_text(json.dumps(msg, ensure_ascii=False) + "\n", encoding="utf-8")
+        dl_file = _write_dead_letter(queue_dir, msg)
         logger.error(
             "Dead-lettered seq=%s after %d attempts to %s",
             msg.get("seq"),
@@ -1371,14 +1448,21 @@ def _drain_inbound(queue_dir: Path) -> int:
         if msg.get("processed"):
             continue
 
+        proven_not_executed = False
         try:
             success = _process_single_message(msg)
             if not success:
+                # Every handler returns False only from its up-front
+                # validation, before any write, so the retry is proven safe.
+                # An exception, by contrast, proves nothing.
+                proven_not_executed = True
                 raise RuntimeError(f"_process_{op} returned False")
             applied += 1
         except Exception:
             logger.exception("Failed processing op=%s: %r", op, msg)
-            _record_failure(queue_dir, msg)
+            _record_failure(
+                queue_dir, msg, proven_not_executed=proven_not_executed
+            )
 
     # Advance whenever the cursor actually needs to move — not merely when a
     # *parsed* message was seen.  A queue holding only a malformed line returns

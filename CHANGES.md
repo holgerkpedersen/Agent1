@@ -1,3 +1,35 @@
+## 2027-01-01 - feat(retry): gate every retry on a declared effect class
+
+**Change**: the arXiv idea "RetryBench: separating retry permission from
+recovery outcomes" (arXiv 2610.15884, card `ebf9defa…`) is implemented. A
+retry used to be a bare policy flag: nothing recorded whether the previous
+attempt had already written something, so a replay could duplicate a write.
+
+- `agent_core/retry_permission.py` (new) — `check_retry_permission()` is the
+  only way to obtain a `RetryPermission`, and it decides from the call's
+  declared **effect class** (`idempotent` / `keyed` / `non_idempotent`):
+  an idempotent call retries freely, a keyed call only with the key the
+  failed attempt already used, a non-idempotent call only with proof it did
+  not execute. Every grant carries a stable reason; `RetryLedger` records the
+  decisions and reports `settled_effect_violations` (one effect key granted
+  twice).
+- `agent_core/agent.py` — `chat_nlp` no longer replays the turn snapshot
+  unconditionally. It reads `_mutating_files_this_turn()` from the failed
+  attempt and refuses the retry (printing the files already changed) when the
+  attempt wrote anything; the ledger is exposed as `_last_retry_ledger`.
+- `harnessfix/kanban_bridge.py` — each inbound op declares its effect class
+  (`_INBOUND_OP_EFFECT_CLASS`); `_record_failure()` writes the permission
+  evidence onto the retried line, and `proven_not_executed` is True only when
+  a handler returned False (handlers return False from up-front validation,
+  before any write — an exception proves nothing). `_write_dead_letter()` is
+  extracted from the retry path.
+
+**Verification**: `tests/test_retry_permission_gate.py` (4 tests) pins the
+gate: a turn that wrote nothing is retried, a turn that wrote a file is not,
+the bridge requeue records its permission, and an op with no declared class
+gets no permission. `tests/test_retry_permission_gate.py` +
+`tests/test_kanban_bridge.py`: 44 passed.
+
 ## 2026-12-31 - feat(skills): measure the always-resident skill index
 
 **Change**: the arXiv idea "measure the always-resident skill index as a token

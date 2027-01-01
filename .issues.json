@@ -972,15 +972,16 @@
     "locations": [
       "kanban:ebf9defa82b84949b02d67a8ebf82008"
     ],
-    "status": "open",
+    "status": "resolved",
     "autonomy_level": 1,
-    "evidence": "[source] arXiv:2610.15884v4 - RetryBench: Separating Retry Permission from Recovery Outcomes in GPT Tool Use (2026-10-11)\n\n[evidence] RetryBench scores every retry decision three ways: retry permission (is the retry justified by an idempotency-key guarantee or proof the first call did NOT execute?), settled effects (duplicate or omitted writes), and completion. It replays each decision across all hidden execution worlds consistent with what the agent observed. Two prompt-sensitivity studies (1728 decisions, 4 software-engineering tasks) show decisions flip with phrasing: the same model reused a valid idempotency key in 10/40 decisions when the key was described as a \"Candidate recovery key\" but 39/40 when it was \"Alternative key string\"; retry rates also move 17-27 points when the retry option is listed first (option-order bias).\n\n[why here] Agent1 retries shell/tool calls and the bridge retries queue messages (retry_count / dead letters); today a retry is a bare policy flag with no distinction between \"the call never happened\" and \"the call may have landed\".\n\n[status] new idea, not yet vetted",
+    "evidence": "[done] Implemented the retry-permission gate. New agent_core/retry_permission.py: check_retry_permission(effect_class=idempotent|keyed|non_idempotent, proven_not_executed=..., previous_key/idempotency_key) returns a RetryPermission; RetryLedger records every decision and reports settled_effect_violations (an effect key granted twice). Wired in: Agent.chat_nlp now checks the turn snapshot for mutation markers and only replays when the failed attempt wrote nothing (otherwise it refuses and prints the files already changed), and harnessfix/kanban_bridge._record_failure gives each inbound op a declared effect class, records permission evidence on the retried line, and passes proven_not_executed=True only when a handler returned False (every handler returns False from up-front validation, verified). Regression tests: tests/test_retry_permission_gate.py (4 passing).\n[note] retry permission gate implemented; 4 regression tests",
     "suggested_approach": "Approach:\nBefore a retry, require an explicit permission signal and record why it was granted.\n\n1. Classify each outgoing tool call as idempotent / idempotency-keyed / non-idempotent at the call site, not at the retry site.\n2. Retry freely only with proof of non-execution (e.g. connection refused before write) or a key the previous attempt already used.\n3. Log the permission reason in the evidence line so a later audit can see it.\n4. Test the option-order and phrasing sensitivity: put the retry option last in any prompt that offers one.",
     "decision_ref": null,
     "repair_ref": null,
     "created_at": "2026-12-31T18:31:06+00:00",
-    "resolved_at": null,
-    "parent_card_id": "ebf9defa82b84949b02d67a8ebf82008"
+    "resolved_at": "2027-01-01T01:17:46+00:00",
+    "parent_card_id": "ebf9defa82b84949b02d67a8ebf82008",
+    "updated_at": "2027-01-01T01:17:42+00:00"
   },
   {
     "id": "iss-general-kanban_dde2a457debe4c70ad75940b2bf32268",

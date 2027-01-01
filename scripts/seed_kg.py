@@ -127,7 +127,8 @@ SEED: dict[str, dict[str, Any]] = {
         ),
         "turn-loop": (
             "turn_loop.py runs one REPL turn (chained tool loop, failover, "
-            "_finish_turn outcome, stale files)."
+            "_finish_turn outcome, stale files); retry_permission.py gates a "
+            "retry on effect class, not on the call."
         ),
         "dashboard-chat": (
             "chat_api.AgentTurnRunner runs /chat via chat_nlp; slash.py serves "
@@ -203,7 +204,7 @@ SEED: dict[str, dict[str, Any]] = {
     "files": {
         "agent_core/agent.py": (
             "AgentCore (~472): state stores (~537), tool execution, chat_nlp "
-            "(~1414); Agent = AgentCore (~1923)."
+            "(~1414); Agent = AgentCore (~1957)."
         ),
         "agent_core/rich_render.py": (
             "render_markdown() previews LLM markdown via rich; plain print "

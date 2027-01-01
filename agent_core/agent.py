@@ -8,6 +8,11 @@ working unchanged.
 
 import functools
 
+from agent_core.retry_permission import (
+    NON_IDEMPOTENT,
+    RetryLedger,
+    check_retry_permission,
+)
 from agent_core.bootstrap import (  # explicit names (was: import *)
     AGENT_MEMORY_JSON_PATH,
     AGENT_MEMORY_TMP_PATH,
@@ -1518,6 +1523,7 @@ class AgentCore:
             None,
             None,
         )
+        retry_ledger = RetryLedger()
         for attempt in range(1, _LLM_ERROR_MAX_RETRIES + 1):
             (
                 final_text,
@@ -1532,17 +1538,45 @@ class AgentCore:
             )
             if not llm_error or not is_connection_failure(llm_error):
                 break
-            if attempt < _LLM_ERROR_MAX_RETRIES:
-                self._chat_history = list(history_snapshot)
+            if attempt >= _LLM_ERROR_MAX_RETRIES:
+                break
+            # The turn is replayed from the snapshot, so every write the failed
+            # attempt already performed would be performed AGAIN.  "Provably not
+            # executed" is therefore only true when the attempt left no
+            # mutation marker behind — an unknown outcome is not proof, and the
+            # permission model refuses those.  Recorded before the retry runs so
+            # the ledger shows which justification each actual retry had.
+            mutated = self._mutating_files_this_turn()
+            permission = check_retry_permission(
+                effect_class=NON_IDEMPOTENT,
+                proven_not_executed=not mutated,
+            )
+            receipt = retry_ledger.record(
+                key=f"chat_nlp:attempt{attempt}",
+                permission=permission,
+                attempt=attempt,
+            )
+            if receipt is None or mutated:
                 if _agent_mod()._resolve_display_mode() != AgentDisplayMode.QUIET:
                     print(
                         yellow(
-                            f"\n  [retry {attempt}/{_LLM_ERROR_MAX_RETRIES}] "
-                            f"LLM call failed transiently ({llm_error[:120]}); "
-                            f"retrying...\n"
+                            f"\n  [retry refused] this attempt already changed "
+                            f"{len(mutated)} file(s) ({', '.join(mutated[:4])}); "
+                            f"replaying the turn would repeat those writes.\n"
                         )
                     )
-                await asyncio.sleep(_LLM_ERROR_BACKOFF_S * 2 ** (attempt - 1))
+                break
+            self._chat_history = list(history_snapshot)
+            if _agent_mod()._resolve_display_mode() != AgentDisplayMode.QUIET:
+                print(
+                    yellow(
+                        f"\n  [retry {attempt}/{_LLM_ERROR_MAX_RETRIES}] "
+                        f"LLM call failed transiently ({llm_error[:120]}); "
+                        f"retrying...\n"
+                    )
+                )
+            await asyncio.sleep(_LLM_ERROR_BACKOFF_S * 2 ** (attempt - 1))
+        self._last_retry_ledger = retry_ledger
         self._chat_history = final_messages
         self._report_failover()
         self._finish_turn(

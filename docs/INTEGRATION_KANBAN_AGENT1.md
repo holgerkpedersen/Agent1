@@ -77,6 +77,26 @@ Queue file anatomy (one JSON object per line, append-only):
 - `offset.txt` — the **reader's** cursor; lines before it are considered consumed.
 - A message that fails `MAX_RETRIES = 3` times is moved to `<queue>/dead_letters/`.
 
+### Retry permission (`agent_core/retry_permission.py`)
+
+Every inbound op declares an **effect class** in `_INBOUND_OP_EFFECT_CLASS`,
+because the handler is what knows what the op does to the world. The class
+decides whether a retry is permitted at all, and the decision is written onto
+the retried line as `_retry_permission`:
+
+| op | effect class | retry permitted when |
+| --- | --- | --- |
+| `card_create` | non_idempotent | the failed attempt proved it did NOT execute |
+| `card_update`, `card_move`, `card_delete` | idempotent | always (re-applying converges) |
+| `card_work` | keyed | the same key (`source_id`) is reused |
+
+`proven_not_executed` is `True` only when the handler **returned False** — every
+handler returns False from up-front validation, before any write. An exception
+proves nothing and is not evidence. An op with no declared class gets no
+permission: it logs `unknown_effect_class` and falls back to the bounded
+`MAX_RETRIES` budget only. `INBOUND_RETRY_LEDGER` records each decision and
+reports `settled_effect_violations` when one effect key was granted twice.
+
 ## 3. Kanban → Agent1: inbound flow (a card move)
 
 ```mermaid
